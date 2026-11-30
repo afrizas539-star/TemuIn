@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CampusDataProvider } from '@/context/CampusDataContext';
 import { NetworkProvider } from '@/context/NetworkContext';
+import { NotificationProvider } from '@/context/NotificationContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -107,9 +108,11 @@ export default function RootLayout() {
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <NetworkProvider>
           <AuthProvider>
-            <CampusDataProvider>
-              <RootNavigator />
-            </CampusDataProvider>
+            <NotificationProvider>
+              <CampusDataProvider>
+                <RootNavigator />
+              </CampusDataProvider>
+            </NotificationProvider>
           </AuthProvider>
         </NetworkProvider>
       </ThemeProvider>

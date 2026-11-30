@@ -1,6 +1,36 @@
 {
   "items": [
     {
+      "id": "item-1795618047906",
+      "title": "Banana",
+      "category": "KTM & Kartu",
+      "type": "lost",
+      "status": "DALAM PENCARIAN",
+      "description": "Hahajaj",
+      "location": "Hsjska",
+      "date": "Hari ini • 21.47 WIB",
+      "image": "",
+      "reporter": "Rusdi (2024123456789)",
+      "userId": "mhs-umum",
+      "faculty": "Gaajnaja",
+      "createdAt": "2026-11-25T14:47:27.906Z"
+    },
+    {
+      "id": "item-1795617487458",
+      "title": "Gajajaj",
+      "category": "KTM & Kartu",
+      "type": "lost",
+      "status": "DALAM PENCARIAN",
+      "description": "Bannana",
+      "location": "Abnana",
+      "date": "Hari ini • 21.37 WIB",
+      "image": "https://tctnywzydimhnhjjaboe.supabase.co/storage/v1/object/public/item-photos/items/lost/1795617478871_6ea6jn8.jpg",
+      "reporter": "Rusdi (2024123456789)",
+      "userId": "mhs-umum",
+      "faculty": "Vabna",
+      "createdAt": "2026-11-25T14:38:07.458Z"
+    },
+    {
       "id": "item-1795570736064",
       "title": "Dompet",
       "category": "KTM & Kartu",

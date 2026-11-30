@@ -18,6 +18,7 @@ import {
 import { AdminBottomNav } from "@/components/AdminBottomNav";
 import { AdminHeader } from "@/components/AdminHeader";
 import { ImagePickerButton } from "@/components/ImagePickerButton";
+import { NotificationStatusCard } from "@/components/NotificationStatusCard";
 import { useAuth } from "@/context/AuthContext";
 
 export default function AdminProfileScreen() {
@@ -370,6 +371,10 @@ export default function AdminProfileScreen() {
             </View>
           </View>
         </View>
+
+        {/* Status Notifikasi & Uji Pengiriman */}
+        <Text style={styles.sectionHeading}>Notifikasi Perangkat</Text>
+        <NotificationStatusCard showTestButton />
 
         {/* Logout Button */}
         <TouchableOpacity

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "754679961528",
+    "project_id": "temuin-push",
+    "storage_bucket": "temuin-push.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:754679961528:android:7d7505f6140172d69fa14d",
+        "android_client_info": {
+          "package_name": "com.temuin.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBGZlPkyQQ8f_9eoKiBwSL9_Wffs2nKgeY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

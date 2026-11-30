@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { NotificationStatusCard } from "@/components/NotificationStatusCard";
 import { StudentBottomNav } from "@/components/StudentBottomNav";
 import { useAuth } from "@/context/AuthContext";
 
@@ -201,6 +202,10 @@ export default function StudentProfileScreen() {
         </View>
 
 
+
+        {/* Status Notifikasi Perangkat */}
+        <Text style={styles.sectionHeading}>Notifikasi Perangkat</Text>
+        <NotificationStatusCard />
 
         {/* Logout Button */}
         <TouchableOpacity

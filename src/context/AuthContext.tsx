@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 
 import { supabase } from '@/lib/supabase';
 import { apiService } from '@/services/api/apiService';
+import { deactivateCurrentDevicePushToken } from '@/services/notifications/pushService';
 import { AdminProfile, User, UserRole } from '@/types';
 
 /**
@@ -461,6 +462,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async (): Promise<void> => {
     try {
       setIsLoadingAuth(true);
+      await deactivateCurrentDevicePushToken(session?.user?.id);
       await supabase.auth.signOut();
     } catch (err) {
       console.warn('[AuthContext] Error saat signOut:', err);
