@@ -49,6 +49,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const prevOnlineRef = useRef<boolean>(false);
   const isCheckingRef = useRef<boolean>(false);
+  const appStateRef = useRef<AppStateStatus>(
+    (AppState.currentState || 'active') as AppStateStatus
+  );
 
   /**
    * Pemeriksaan Status Koneksi Terpadu:
@@ -130,11 +133,14 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
       checkHealthAndNetwork();
     }, BACKGROUND_PING_INTERVAL_MS);
 
-    // 4. Listener AppState: periksa koneksi saat pengguna membuka kembali aplikasi
+    // 4. Listener AppState: periksa koneksi saat pengguna membuka kembali aplikasi dari background/inactive
     const subscriptionAppState = AppState.addEventListener(
       'change',
       (nextState: AppStateStatus) => {
-        if (nextState === 'active') {
+        const prevState = appStateRef.current;
+        appStateRef.current = nextState;
+
+        if (nextState === 'active' && prevState !== 'active') {
           checkHealthAndNetwork();
         }
       }

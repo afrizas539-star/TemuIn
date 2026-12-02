@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "item-1796207762474",
+      "title": "Laptop",
+      "category": "Elektronik",
+      "type": "lost",
+      "status": "DALAM PENCARIAN",
+      "description": "Asus hitam",
+      "location": "Gedung Rektorat & Kantor Pusat, Kampus III UMM (Jl. Raya Tlogomas No. 246, Malang)",
+      "date": "Hari ini • 17.34 WIB",
+      "image": "https://tctnywzydimhnhjjaboe.supabase.co/storage/v1/object/public/item-photos/items/lost/1796207754122_x89ln0b.jpg",
+      "reporter": "Fuad (2024987654321)",
+      "userId": "mhs-umum",
+      "faculty": "Kampus 3",
+      "createdAt": "2026-12-02T10:36:02.474Z"
+    },
+    {
       "id": "item-1795618047906",
       "title": "Banana",
       "category": "KTM & Kartu",

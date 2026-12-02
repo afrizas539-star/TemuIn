@@ -1,9 +1,11 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Colors, Typography } from '@/constants/theme';
+import { AppPreferencesProvider, useAppPreferences } from '@/context/AppPreferencesContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CampusDataProvider } from '@/context/CampusDataContext';
 import { NetworkProvider } from '@/context/NetworkContext';
@@ -13,17 +15,38 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const { isAuthenticated, isStudent, isAdmin, isLoadingAuth } = useAuth();
+  const { isLoadingPreferences, resolvedTheme } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
+
+  const isBootstrapping = isLoadingAuth || isLoadingPreferences;
 
   useEffect(() => {
-    if (!isLoadingAuth) {
+    if (!isBootstrapping) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isLoadingAuth]);
+  }, [isBootstrapping]);
 
-  if (isLoadingAuth) {
+  if (isBootstrapping) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F8FAFC' }}>
-        <ActivityIndicator size="large" color="#800000" />
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: palette.background,
+          gap: 10,
+        }}
+      >
+        <ActivityIndicator size="large" color={palette.primary} />
+        <Text
+          style={{
+            fontSize: Typography.size.body,
+            color: palette.textSecondary,
+            fontWeight: '600',
+          }}
+        >
+          {isLoadingPreferences ? 'Memulihkan preferensi aplikasi...' : 'Memeriksa sesi akun...'}
+        </Text>
       </View>
     );
   }
@@ -33,7 +56,7 @@ function RootNavigator() {
       screenOptions={{
         headerShown: false,
         animation: 'fade',
-        contentStyle: { backgroundColor: '#F8FAFC' },
+        contentStyle: { backgroundColor: palette.background },
       }}
     >
       {/* Entry Route */}
@@ -100,22 +123,30 @@ function RootNavigator() {
   );
 }
 
-export default function RootLayout() {
-  const colorScheme = useColorScheme();
+function RootProvidersLayout() {
+  const { resolvedTheme } = useAppPreferences();
 
   return (
+    <ThemeProvider value={resolvedTheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <NetworkProvider>
+        <AuthProvider>
+          <NotificationProvider>
+            <CampusDataProvider>
+              <RootNavigator />
+            </CampusDataProvider>
+          </NotificationProvider>
+        </AuthProvider>
+      </NetworkProvider>
+    </ThemeProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
     <SafeAreaProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <NetworkProvider>
-          <AuthProvider>
-            <NotificationProvider>
-              <CampusDataProvider>
-                <RootNavigator />
-              </CampusDataProvider>
-            </NotificationProvider>
-          </AuthProvider>
-        </NetworkProvider>
-      </ThemeProvider>
+      <AppPreferencesProvider>
+        <RootProvidersLayout />
+      </AppPreferencesProvider>
     </SafeAreaProvider>
   );
 }

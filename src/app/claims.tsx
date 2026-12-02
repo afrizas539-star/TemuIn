@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SafeImage } from '@/components/SafeImage';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
+import { Colors } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
 import { ClaimRequest } from '@/types';
@@ -24,6 +26,8 @@ export default function StudentClaimsScreen() {
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, isLoadingAuth } = useAuth();
   const { claims } = useCampusData();
+  const { resolvedTheme } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
 
   useEffect(() => {
     if (!isLoadingAuth && !isAuthenticated) {
@@ -50,20 +54,22 @@ export default function StudentClaimsScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="dark" />
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       {/* Header */}
       <View
         style={[
           styles.header,
           {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
             paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
           },
         ]}
       >
-        <Text style={styles.headerTitle}>Status Klaim Saya</Text>
-        <Text style={styles.headerSubtitle}>
+        <Text style={[styles.headerTitle, { color: palette.text }]}>Status Klaim Saya</Text>
+        <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
           Pantau proses verifikasi barang di Universitas Muhammadiyah Malang
         </Text>
       </View>

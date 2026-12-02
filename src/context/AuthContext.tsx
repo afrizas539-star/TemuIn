@@ -116,6 +116,7 @@ export interface AuthContextType {
   updateStudentProfile: (
     updated: Partial<User>
   ) => Promise<{ success: boolean; message?: string }>;
+  refreshUserProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -151,7 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (mounted) {
           setSession(initialSession);
           if (initialSession?.access_token) {
-            apiService.saveToken(initialSession.access_token).catch(() => {});
+            apiService.saveToken(initialSession.access_token).catch(() => { });
           }
         }
       })
@@ -166,9 +167,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (mounted) {
         setSession(currentSession);
         if (currentSession?.access_token) {
-          apiService.saveToken(currentSession.access_token).catch(() => {});
+          apiService.saveToken(currentSession.access_token).catch(() => { });
         } else {
-          apiService.removeToken().catch(() => {});
+          apiService.removeToken().catch(() => { });
         }
       }
     });
@@ -178,6 +179,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       subscription.unsubscribe();
     };
   }, []);
+
+  // Helper terpusat untuk memuat dan menyinkronkan profil pengguna dari Supabase
+  const fetchAndSyncProfile = async (
+    userId: string,
+    shouldSignOutOnMissing = false
+  ): Promise<boolean> => {
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (error || !profile) {
+      console.warn('[AuthContext] Profil pengguna tidak ditemukan di database:', error?.message);
+      if (shouldSignOutOnMissing) {
+        await supabase.auth.signOut();
+        setUser(null);
+        setRole(null);
+      }
+      return false;
+    }
+
+    if (!profile.is_active) {
+      console.warn('[AuthContext] Akun pengguna nonaktif.');
+      await supabase.auth.signOut();
+      setUser(null);
+      setRole(null);
+      return false;
+    }
+
+    const currentRole = profile.role as UserRole;
+    setRole(currentRole);
+
+    const mappedUser: User = {
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+      role: currentRole,
+      phone: profile.phone || '',
+      nim: profile.nim || undefined,
+      faculty: profile.faculty || undefined,
+      photo: profile.photo || undefined,
+      isActive: profile.is_active,
+    };
+    setUser(mappedUser);
+
+    if (currentRole === 'admin' || currentRole === 'super_admin') {
+      setAdminProfile({
+        name: profile.name,
+        email: profile.email,
+        phone: profile.phone || '',
+        avatarUri: profile.photo || DEFAULT_ADMIN_DATA.avatarUri,
+        role:
+          currentRole === 'super_admin'
+            ? 'Super Admin / Kepala Keamanan'
+            : 'Petugas Pengelola Lost & Found Kampus',
+        officeLocation:
+          profile.office_location || DEFAULT_ADMIN_DATA.officeLocation,
+        isActive: profile.is_active,
+      });
+    }
+
+    return true;
+  };
 
   // Efek 2: Sinkronisasi data profil dari tabel `profiles` saat session berubah
   useEffect(() => {
@@ -193,67 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       try {
-        const { data: profile, error } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', session.user.id)
-          .single();
-
-        if (error || !profile) {
-          console.warn('[AuthContext] Profil pengguna tidak ditemukan di database:', error?.message);
-          await supabase.auth.signOut();
-          if (isCurrent) {
-            setUser(null);
-            setRole(null);
-            setIsLoadingAuth(false);
-          }
-          return;
-        }
-
-        if (!profile.is_active) {
-          console.warn('[AuthContext] Akun pengguna nonaktif.');
-          await supabase.auth.signOut();
-          if (isCurrent) {
-            setUser(null);
-            setRole(null);
-            setIsLoadingAuth(false);
-          }
-          return;
-        }
-
-        if (!isCurrent) return;
-
-        const currentRole = profile.role as UserRole;
-        setRole(currentRole);
-
-        const mappedUser: User = {
-          id: profile.id,
-          name: profile.name,
-          email: profile.email,
-          role: currentRole,
-          phone: profile.phone || '',
-          nim: profile.nim || undefined,
-          faculty: profile.faculty || undefined,
-          photo: profile.photo || undefined,
-          isActive: profile.is_active,
-        };
-        setUser(mappedUser);
-
-        if (currentRole === 'admin' || currentRole === 'super_admin') {
-          setAdminProfile({
-            name: profile.name,
-            email: profile.email,
-            phone: profile.phone || '',
-            avatarUri: profile.photo || DEFAULT_ADMIN_DATA.avatarUri,
-            role:
-              currentRole === 'super_admin'
-                ? 'Super Admin / Kepala Keamanan'
-                : 'Petugas Pengelola Lost & Found Kampus',
-            officeLocation:
-              profile.office_location || DEFAULT_ADMIN_DATA.officeLocation,
-            isActive: profile.is_active,
-          });
-        }
+        await fetchAndSyncProfile(session.user.id, true);
       } catch (err) {
         console.error('[AuthContext] Gagal memuat profil:', err);
       } finally {
@@ -269,6 +274,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isCurrent = false;
     };
   }, [session]);
+
+  // Refresh profil secara manual atau saat app kembali active
+  const refreshUserProfile = async (): Promise<void> => {
+    if (!session?.user?.id) return;
+    try {
+      await fetchAndSyncProfile(session.user.id, false);
+    } catch (err) {
+      console.warn('[AuthContext] Gagal menyinkronkan profil:', err);
+    }
+  };
 
   // Alur Sign Up Mahasiswa
   const signUp = async (
@@ -500,6 +515,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setAdminProfile((prev) => ({ ...prev, ...updated }));
+      setUser((prev) =>
+        prev
+          ? {
+            ...prev,
+            ...(updated.name !== undefined ? { name: updated.name.trim() } : {}),
+            ...(updated.phone !== undefined ? { phone: updated.phone.trim() } : {}),
+            ...(updated.avatarUri !== undefined ? { photo: updated.avatarUri } : {}),
+          }
+          : null
+      );
       return { success: true, message: 'Profil petugas berhasil diperbarui.' };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Terjadi kesalahan sistem.' };
@@ -514,13 +539,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Sesi login tidak aktif.' };
     }
 
+    if (updated.name !== undefined && !updated.name.trim()) {
+      return { success: false, message: 'Nama lengkap mahasiswa tidak boleh kosong.' };
+    }
+
     try {
-      const updateData: any = {};
-      if (updated.name) updateData.name = updated.name.trim();
-      if (updated.phone) updateData.phone = updated.phone.trim();
-      if (updated.nim) updateData.nim = updated.nim.trim();
-      if (updated.faculty) updateData.faculty = updated.faculty.trim();
-      if (updated.photo) updateData.photo = updated.photo;
+      const updateData: Record<string, string> = {};
+      const syncedFields: Partial<User> = {};
+
+      if (updated.name !== undefined) {
+        const trimmedName = updated.name.trim();
+        updateData.name = trimmedName;
+        syncedFields.name = trimmedName;
+      }
+      if (updated.phone !== undefined) {
+        const trimmedPhone = updated.phone.trim();
+        updateData.phone = trimmedPhone;
+        syncedFields.phone = trimmedPhone;
+      }
+      if (updated.nim !== undefined) {
+        const trimmedNim = updated.nim.trim();
+        updateData.nim = trimmedNim;
+        syncedFields.nim = trimmedNim || undefined;
+      }
+      if (updated.faculty !== undefined) {
+        const trimmedFaculty = updated.faculty.trim();
+        updateData.faculty = trimmedFaculty;
+        syncedFields.faculty = trimmedFaculty || undefined;
+      }
+      if (updated.photo !== undefined) {
+        updateData.photo = updated.photo;
+        syncedFields.photo = updated.photo;
+      }
+
+      if (Object.keys(updateData).length === 0) {
+        return { success: true, message: 'Tidak ada perubahan profil.' };
+      }
 
       const { error } = await supabase
         .from('profiles')
@@ -531,7 +585,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, message: 'Gagal memperbarui profil mahasiswa.' };
       }
 
-      setUser((prev) => (prev ? { ...prev, ...updated } : null));
+      setUser((prev) => (prev ? { ...prev, ...syncedFields } : null));
       return { success: true, message: 'Profil mahasiswa berhasil diperbarui.' };
     } catch (err: any) {
       return { success: false, message: err?.message || 'Terjadi kesalahan sistem.' };
@@ -563,6 +617,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         updateProfile,
         updateStudentProfile,
+        refreshUserProfile,
       }}
     >
       {children}

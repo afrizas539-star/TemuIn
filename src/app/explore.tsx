@@ -18,6 +18,8 @@ import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { ItemCard } from '@/components/ItemCard';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
+import { AppRadius, Colors, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useCampusData } from '@/context/CampusDataContext';
 
 import { useAuth } from '@/context/AuthContext';
@@ -27,6 +29,13 @@ export default function ExploreScreen() {
   const insets = useSafeAreaInsets();
   const { isAuthenticated, isLoadingAuth } = useAuth();
   const { items, refreshData } = useCampusData();
+  const {
+    preferences,
+    resolvedTheme,
+    setPreferredFilterType,
+    setPreferredCategory,
+  } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
 
   useEffect(() => {
     if (!isLoadingAuth && !isAuthenticated) {
@@ -35,11 +44,20 @@ export default function ExploreScreen() {
   }, [isAuthenticated, isLoadingAuth]);
 
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('Semua');
-  const [selectedFaculty, setSelectedFaculty] = useState('Semua Fakultas');
-  const [selectedType, setSelectedType] = useState<'all' | 'lost' | 'found'>('all');
+  const [selectedFaculty] = useState('Semua Fakultas');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
+
+  const selectedCategory = preferences.preferredCategory;
+  const selectedType = preferences.preferredFilterType;
+
+  const handleSelectType = (nextType: 'all' | 'lost' | 'found') => {
+    setPreferredFilterType(nextType).catch(() => {});
+  };
+
+  const handleSelectCategory = (cat: string) => {
+    setPreferredCategory(cat).catch(() => {});
+  };
 
   // Rubrik: Custom Async Function dengan .then(), .catch(), .finally()
   const handleRefresh = () => {
@@ -79,36 +97,43 @@ export default function ExploreScreen() {
   });
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="dark" />
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       {/* Top Header */}
       <View
         style={[
           styles.header,
           {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
             paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
           },
         ]}
       >
-        <Text style={styles.headerTitle}>Cari & Eksplorasi</Text>
-        <Text style={styles.headerSubtitle}>
+        <Text style={[styles.headerTitle, { color: palette.text }]}>Cari & Eksplorasi</Text>
+        <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
           Temukan barang hilang atau temuan di Universitas Muhammadiyah Malang
         </Text>
 
         {/* Search Bar */}
-        <View style={styles.searchBox}>
-          <Ionicons name="search" size={18} color="#64748B" />
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="search" size={18} color={palette.textSecondary} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: palette.text }]}
             placeholder="Cari kata kunci, nama pemilik, lokasi..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={palette.textMuted}
             value={search}
             onChangeText={setSearch}
           />
           {search.length > 0 && (
             <TouchableOpacity onPress={() => setSearch('')}>
-              <Ionicons name="close-circle" size={18} color="#94A3B8" />
+              <Ionicons name="close-circle" size={18} color={palette.textMuted} />
             </TouchableOpacity>
           )}
         </View>
@@ -116,31 +141,61 @@ export default function ExploreScreen() {
         {/* Filter Tipe Pills */}
         <View style={styles.typeFilterRow}>
           <TouchableOpacity
-            style={[styles.typeBtn, selectedType === 'all' && styles.typeBtnActive]}
-            onPress={() => setSelectedType('all')}
+            style={[
+              styles.typeBtn,
+              {
+                backgroundColor:
+                  selectedType === 'all' ? palette.primary : palette.surfaceMuted,
+                borderColor: selectedType === 'all' ? palette.primary : palette.border,
+              },
+            ]}
+            onPress={() => handleSelectType('all')}
           >
             <Text
-              style={[styles.typeBtnText, selectedType === 'all' && styles.typeBtnTextActive]}
+              style={[
+                styles.typeBtnText,
+                { color: selectedType === 'all' ? '#FFFFFF' : palette.textSecondary },
+              ]}
             >
               Semua ({items.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.typeBtn, selectedType === 'found' && styles.typeBtnActive]}
-            onPress={() => setSelectedType('found')}
+            style={[
+              styles.typeBtn,
+              {
+                backgroundColor:
+                  selectedType === 'found' ? palette.primary : palette.surfaceMuted,
+                borderColor: selectedType === 'found' ? palette.primary : palette.border,
+              },
+            ]}
+            onPress={() => handleSelectType('found')}
           >
             <Text
-              style={[styles.typeBtnText, selectedType === 'found' && styles.typeBtnTextActive]}
+              style={[
+                styles.typeBtnText,
+                { color: selectedType === 'found' ? '#FFFFFF' : palette.textSecondary },
+              ]}
             >
               Temuan ({items.filter((i) => i.type === 'found').length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.typeBtn, selectedType === 'lost' && styles.typeBtnActive]}
-            onPress={() => setSelectedType('lost')}
+            style={[
+              styles.typeBtn,
+              {
+                backgroundColor:
+                  selectedType === 'lost' ? palette.primary : palette.surfaceMuted,
+                borderColor: selectedType === 'lost' ? palette.primary : palette.border,
+              },
+            ]}
+            onPress={() => handleSelectType('lost')}
           >
             <Text
-              style={[styles.typeBtnText, selectedType === 'lost' && styles.typeBtnTextActive]}
+              style={[
+                styles.typeBtnText,
+                { color: selectedType === 'lost' ? '#FFFFFF' : palette.textSecondary },
+              ]}
             >
               Hilang ({items.filter((i) => i.type === 'lost').length})
             </Text>
@@ -149,7 +204,12 @@ export default function ExploreScreen() {
       </View>
 
       {/* Category Pills */}
-      <View style={styles.categoryBarWrap}>
+      <View
+        style={[
+          styles.categoryBarWrap,
+          { backgroundColor: palette.surface, borderBottomColor: palette.border },
+        ]}
+      >
         <FlatList
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -160,11 +220,22 @@ export default function ExploreScreen() {
             const isSelected = selectedCategory === cat;
             return (
               <TouchableOpacity
-                style={[styles.catChip, isSelected && styles.catChipActive]}
-                onPress={() => setSelectedCategory(cat)}
+                style={[
+                  styles.catChip,
+                  {
+                    backgroundColor: isSelected ? palette.primary : palette.surfaceMuted,
+                    borderColor: isSelected ? palette.primary : palette.border,
+                  },
+                ]}
+                onPress={() => handleSelectCategory(cat)}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.catChipText, isSelected && styles.catChipTextActive]}>
+                <Text
+                  style={[
+                    styles.catChipText,
+                    { color: isSelected ? '#FFFFFF' : palette.textSecondary },
+                  ]}
+                >
                   {cat}
                 </Text>
               </TouchableOpacity>
@@ -175,18 +246,20 @@ export default function ExploreScreen() {
 
       {/* Result Counter */}
       <View style={styles.resultsInfoRow}>
-        <Text style={styles.resultsCount}>
-          Ditemukan <Text style={styles.resultsBold}>{filteredItems.length}</Text> laporan
+        <Text style={[styles.resultsCount, { color: palette.textSecondary }]}>
+          Ditemukan{' '}
+          <Text style={[styles.resultsBold, { color: palette.text }]}>{filteredItems.length}</Text>{' '}
+          laporan
         </Text>
         {(selectedCategory !== 'Semua' || selectedType !== 'all' || search.length > 0) && (
           <TouchableOpacity
             onPress={() => {
-              setSelectedCategory('Semua');
-              setSelectedType('all');
+              handleSelectCategory('Semua');
+              handleSelectType('all');
               setSearch('');
             }}
           >
-            <Text style={styles.resetFilterText}>Reset Filter</Text>
+            <Text style={[styles.resetFilterText, { color: palette.primary }]}>Reset Filter</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -236,7 +309,7 @@ export default function ExploreScreen() {
   );
 }
 
-import { AppRadius, Colors, Typography } from '@/constants/theme';
+
 
 const styles = StyleSheet.create({
   container: {

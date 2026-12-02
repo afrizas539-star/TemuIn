@@ -12,6 +12,7 @@ import { SafeImage } from './SafeImage';
 import { StatusBadge } from './StatusBadge';
 
 import { AppRadius, Colors, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { CampusItem } from '@/types';
 
 interface ItemCardProps {
@@ -22,7 +23,7 @@ interface ItemCardProps {
 
 export const ItemCard: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = false }) => {
   const router = useRouter();
-  const theme = Colors.light;
+  const theme = useTheme();
 
   const handlePress = () => {
     if (onPress) {
@@ -38,11 +39,14 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = fal
     <TouchableOpacity
       activeOpacity={0.75}
       onPress={handlePress}
-      style={styles.cardContainer}
+      style={[
+        styles.cardContainer,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
       accessibilityRole="button"
       accessibilityLabel={`Buka detail barang: ${item.title}`}
     >
-      <View style={styles.imageWrapper}>
+      <View style={[styles.imageWrapper, { backgroundColor: theme.surfaceMuted }]}>
         <SafeImage
           uri={item.image}
           fallbackType={item.type}
@@ -62,28 +66,32 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = fal
       <View style={styles.content}>
         <View style={styles.statusRow}>
           <StatusBadge status={item.status} size="small" />
-          <Text style={styles.categoryLabel}>{item.category}</Text>
+          <Text style={[styles.categoryLabel, { color: theme.textSecondary }]}>
+            {item.category}
+          </Text>
         </View>
 
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
           {item.title}
         </Text>
 
         <View style={styles.metaRow}>
           <Ionicons name="location-outline" size={13} color={theme.textSecondary} />
-          <Text style={styles.locationText} numberOfLines={1}>
+          <Text style={[styles.locationText, { color: theme.textSecondary }]} numberOfLines={1}>
             {item.location}
           </Text>
         </View>
 
-        <View style={styles.footerRow}>
+        <View style={[styles.footerRow, { borderTopColor: theme.borderMuted }]}>
           <View style={styles.dateWrap}>
             <Ionicons name="time-outline" size={12} color={theme.textMuted} />
-            <Text style={styles.dateText}>{item.date}</Text>
+            <Text style={[styles.dateText, { color: theme.textMuted }]}>{item.date}</Text>
           </View>
 
           <View style={styles.openDetailHint}>
-            <Text style={styles.openDetailText}>{isAdmin ? 'Kelola' : 'Lihat Detail'}</Text>
+            <Text style={[styles.openDetailText, { color: theme.primary }]}>
+              {isAdmin ? 'Kelola' : 'Lihat Detail'}
+            </Text>
             <Ionicons name="chevron-forward" size={14} color={theme.primary} />
           </View>
         </View>

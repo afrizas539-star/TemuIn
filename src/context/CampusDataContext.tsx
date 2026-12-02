@@ -1,5 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppStateStatus } from 'react-native';
 
+import { useAuth } from '@/context/AuthContext';
+import { useAppLifecycle } from '@/hooks/use-app-lifecycle';
 import { apiService } from '@/services/api/apiService';
 import { campusRepository } from '@/services/repository/campusRepository';
 import { CampusItem, CampusLocation, ClaimRequest, ItemStatus } from '@/types';
@@ -9,6 +12,8 @@ interface CampusDataContextType {
   claims: ClaimRequest[];
   isLoading: boolean;
   isBackendConnected: boolean;
+  appState: AppStateStatus;
+  lastSyncedAt: Date | null;
   addItem: (item: Omit<CampusItem, 'id' | 'createdAt'>) => Promise<CampusItem>;
   reportLostItem: (data: {
     title: string;
@@ -67,16 +72,47 @@ interface CampusDataContextType {
   ) => Promise<{ success: boolean; message?: string }>;
   getItemById: (id: string) => CampusItem | undefined;
   getClaimById: (id: string) => ClaimRequest | undefined;
-  refreshData: () => Promise<void>;
+  refreshData: (options?: { silent?: boolean }) => Promise<void>;
 }
 
 const CampusDataContext = createContext<CampusDataContextType | undefined>(undefined);
 
+const PROFILE_RESUME_SYNC_MIN_MS = 30_000;
+
 export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated, refreshUserProfile } = useAuth();
   const [items, setItems] = useState<CampusItem[]>([]);
   const [claims, setClaims] = useState<ClaimRequest[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isBackendConnected, setIsBackendConnected] = useState<boolean>(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+
+  const isRefreshingRef = useRef<boolean>(false);
+  const lastProfileSyncRef = useRef<number>(0);
+
+  const refreshData = useCallback(async (options?: { silent?: boolean }) => {
+    if (isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
+    const silent = options?.silent ?? false;
+
+    if (!silent) {
+      setIsLoading(true);
+    }
+
+    try {
+      await campusRepository.refreshData();
+      setIsBackendConnected(true);
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.warn('[CampusData] Gagal memuat ulang data:', err);
+      setIsBackendConnected(false);
+    } finally {
+      isRefreshingRef.current = false;
+      if (!silent) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     // Subscribe ke Supabase realtime via campusRepository
@@ -86,15 +122,47 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setIsLoading(false);
     });
 
-    // Jalankan fetch awal dari Supabase
-    campusRepository.refreshData().finally(() => {
-      setIsLoading(false);
-    });
+    // Jalankan fetch awal dari Supabase tanpa memicu setState sinkron di body effect
+    isRefreshingRef.current = true;
+    campusRepository
+      .refreshData()
+      .then(() => {
+        setIsBackendConnected(true);
+        setLastSyncedAt(new Date());
+      })
+      .catch((err) => {
+        console.warn('[CampusData] Gagal memuat data awal:', err);
+        setIsBackendConnected(false);
+      })
+      .finally(() => {
+        isRefreshingRef.current = false;
+        setIsLoading(false);
+      });
 
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [refreshData]);
+
+  // Pantau lifecycle aplikasi (active, inactive, background) dengan satu listener terintegrasi
+  const { appState } = useAppLifecycle({
+    resumeCooldownMs: 15_000,
+    minAwayDurationMs: 3_000,
+    onForegroundResume: async ({ awayDurationMs }) => {
+      if (!isAuthenticated) return;
+
+      await refreshData({ silent: true });
+
+      const now = Date.now();
+      if (
+        awayDurationMs >= PROFILE_RESUME_SYNC_MIN_MS ||
+        now - lastProfileSyncRef.current >= PROFILE_RESUME_SYNC_MIN_MS
+      ) {
+        lastProfileSyncRef.current = now;
+        await refreshUserProfile();
+      }
+    },
+  });
 
   // Backwards-compatible addItem
   const addItem = async (itemData: Omit<CampusItem, 'id' | 'createdAt'>): Promise<CampusItem> => {
@@ -181,12 +249,6 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return claims.find((c) => c.id === id);
   };
 
-  const refreshData = async () => {
-    setIsLoading(true);
-    await campusRepository.refreshData();
-    setIsLoading(false);
-  };
-
   return (
     <CampusDataContext.Provider
       value={{
@@ -194,6 +256,8 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         claims,
         isLoading,
         isBackendConnected,
+        appState,
+        lastSyncedAt,
         addItem,
         reportLostItem,
         verifyLostReport,

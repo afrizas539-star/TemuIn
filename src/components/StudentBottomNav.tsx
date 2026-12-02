@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 
 import { Colors } from '@/constants/theme';
 
@@ -22,7 +23,7 @@ export const StudentBottomNav: React.FC<StudentBottomNavProps> = ({ activeTab })
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { claims } = useCampusData();
-  const theme = Colors.light;
+  const theme = useTheme();
 
   const pendingClaimsCount = claims.filter((c) => c.status === 'Menunggu Verifikasi').length;
 
@@ -63,6 +64,8 @@ export const StudentBottomNav: React.FC<StudentBottomNavProps> = ({ activeTab })
       style={[
         styles.navContainer,
         {
+          backgroundColor: theme.surface,
+          borderTopColor: theme.border,
           paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 8),
         },
       ]}
@@ -93,7 +96,13 @@ export const StudentBottomNav: React.FC<StudentBottomNavProps> = ({ activeTab })
                   </View>
                 )}
               </View>
-              <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  { color: isActive ? theme.primary : theme.textSecondary },
+                  isActive && styles.tabLabelActive,
+                ]}
+              >
                 {tab.label}
               </Text>
             </TouchableOpacity>

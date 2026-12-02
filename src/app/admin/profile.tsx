@@ -19,6 +19,9 @@ import { AdminBottomNav } from "@/components/AdminBottomNav";
 import { AdminHeader } from "@/components/AdminHeader";
 import { ImagePickerButton } from "@/components/ImagePickerButton";
 import { NotificationStatusCard } from "@/components/NotificationStatusCard";
+import { PreferencesCard } from "@/components/PreferencesCard";
+import { Colors } from "@/constants/theme";
+import { useAppPreferences } from "@/context/AppPreferencesContext";
 import { useAuth } from "@/context/AuthContext";
 
 export default function AdminProfileScreen() {
@@ -31,6 +34,8 @@ export default function AdminProfileScreen() {
     role,
     isLoadingAuth,
   } = useAuth();
+  const { resolvedTheme } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
 
   useEffect(() => {
     if (!isLoadingAuth) {
@@ -136,7 +141,7 @@ export default function AdminProfileScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.container}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
       <StatusBar style="light" />
 
@@ -372,8 +377,16 @@ export default function AdminProfileScreen() {
           </View>
         </View>
 
+        {/* Preferensi Tampilan */}
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Preferensi Aplikasi
+        </Text>
+        <PreferencesCard showFilterPreference={false} />
+
         {/* Status Notifikasi & Uji Pengiriman */}
-        <Text style={styles.sectionHeading}>Notifikasi Perangkat</Text>
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Notifikasi Perangkat
+        </Text>
         <NotificationStatusCard showTestButton />
 
         {/* Logout Button */}

@@ -11,6 +11,7 @@ import {
 
 import { AppRadius, Colors, Spacing, Typography } from '@/constants/theme';
 import { useNotifications } from '@/context/NotificationContext';
+import { useTheme } from '@/hooks/use-theme';
 import {
   openNotificationSettingsAsync,
   sendTestPushNotification,
@@ -27,6 +28,7 @@ export const NotificationStatusCard: React.FC<NotificationStatusCardProps> = ({
   showTestButton = false,
 }) => {
   const { status, statusMessage, isRegistering, registerNow } = useNotifications();
+  const activePalette = useTheme();
   const [isSendingTest, setIsSendingTest] = useState(false);
 
   const isActive = status === 'granted';
@@ -64,43 +66,59 @@ export const NotificationStatusCard: React.FC<NotificationStatusCardProps> = ({
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: activePalette.surface, borderColor: activePalette.border },
+      ]}
+    >
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
           <Ionicons
             name={isActive ? 'notifications' : 'notifications-outline'}
             size={18}
-            color={isActive ? palette.success : palette.primary}
+            color={isActive ? activePalette.success : activePalette.primary}
           />
-          <Text style={styles.statusTitle}>{statusLabel}</Text>
+          <Text style={[styles.statusTitle, { color: activePalette.text }]}>
+            {statusLabel}
+          </Text>
         </View>
         <View
           style={[
             styles.dot,
-            { backgroundColor: isActive ? palette.success : palette.warning },
+            { backgroundColor: isActive ? activePalette.success : activePalette.warning },
           ]}
         />
       </View>
 
-      <Text style={styles.messageText}>{statusMessage}</Text>
+      <Text style={[styles.messageText, { color: activePalette.textSecondary }]}>
+        {statusMessage}
+      </Text>
 
       <View style={styles.actionsRow}>
         <TouchableOpacity
           activeOpacity={0.8}
-          style={[styles.secondaryBtn, isRegistering && styles.btnDisabled]}
+          style={[
+            styles.secondaryBtn,
+            {
+              borderColor: activePalette.primary,
+              backgroundColor: activePalette.primaryLight,
+            },
+            isRegistering && styles.btnDisabled,
+          ]}
           onPress={handlePrimaryAction}
           disabled={isRegistering}
         >
           {isRegistering ? (
-            <ActivityIndicator size="small" color={palette.primary} />
+            <ActivityIndicator size="small" color={activePalette.primary} />
           ) : (
             <Ionicons
               name={isDenied ? 'settings-outline' : 'refresh-outline'}
               size={15}
-              color={palette.primary}
+              color={activePalette.primary}
             />
           )}
-          <Text style={styles.secondaryBtnText}>
+          <Text style={[styles.secondaryBtnText, { color: activePalette.primary }]}>
             {isDenied ? 'Buka Pengaturan' : 'Daftarkan Ulang'}
           </Text>
         </TouchableOpacity>
@@ -110,6 +128,7 @@ export const NotificationStatusCard: React.FC<NotificationStatusCardProps> = ({
             activeOpacity={0.8}
             style={[
               styles.primaryBtn,
+              { backgroundColor: activePalette.primary },
               (isSendingTest || !isActive) && styles.btnDisabled,
             ]}
             onPress={handleSendTest}

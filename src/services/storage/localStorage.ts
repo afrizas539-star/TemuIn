@@ -1,12 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+export interface StorageResult<T> {
+  ok: boolean;
+  data: T | null;
+  error?: string;
+}
+
 /**
  * LocalStorage Service
  * Menggunakan @react-native-async-storage/async-storage untuk data non-sensitif:
- * - Cache katalog barang
- * - Preferensi aplikasi (tema, filter terakhir)
- * - Riwayat pencarian
- * - Data sementara / offline fallback cache
+ * - Preferensi aplikasi (tema, filter katalog default, kategori favorit)
+ * - Data sementara non-sensitif / UI preferences
+ *
+ * CATATAN KEAMANAN:
+ * Jangan pernah menyimpan password, access token, atau data sensitif di sini.
+ * Gunakan SecureStorage (expo-secure-store) untuk data sensitif.
  */
 
 export const localStorage = {
@@ -51,6 +59,34 @@ export const localStorage = {
     } catch (e) {
       console.warn(`[LocalStorage] Gagal membaca object: ${key}`, e);
       return null;
+    }
+  },
+
+  async setObjectSafe<T>(key: string, value: T): Promise<{ ok: boolean; error?: string }> {
+    try {
+      await AsyncStorage.setItem(key, JSON.stringify(value));
+      return { ok: true };
+    } catch (e: unknown) {
+      const message =
+        e instanceof Error ? e.message : 'Gagal menyimpan data ke penyimpanan lokal.';
+      console.warn(`[LocalStorage] Gagal menyimpan object (${key}):`, message);
+      return { ok: false, error: message };
+    }
+  },
+
+  async getObjectSafe<T>(key: string): Promise<StorageResult<T>> {
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      if (!raw) {
+        return { ok: true, data: null };
+      }
+      const parsed = JSON.parse(raw) as T;
+      return { ok: true, data: parsed };
+    } catch (e: unknown) {
+      const message =
+        e instanceof Error ? e.message : 'Gagal membaca data dari penyimpanan lokal.';
+      console.warn(`[LocalStorage] Gagal membaca object (${key}):`, message);
+      return { ok: false, data: null, error: message };
     }
   },
 

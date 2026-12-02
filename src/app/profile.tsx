@@ -1,26 +1,79 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { NotificationStatusCard } from "@/components/NotificationStatusCard";
+import { PreferencesCard } from "@/components/PreferencesCard";
 import { StudentBottomNav } from "@/components/StudentBottomNav";
+import { AppRadius, Colors, Spacing, Typography } from "@/constants/theme";
+import { useAppPreferences } from "@/context/AppPreferencesContext";
 import { useAuth } from "@/context/AuthContext";
 
 export default function StudentProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, isAdminAuthenticated, logout } = useAuth();
+  const { user, updateStudentProfile, logout } = useAuth();
+  const { resolvedTheme } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
+
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editName, setEditName] = useState(user?.name || "");
+  const [editPhone, setEditPhone] = useState(user?.phone || "");
+  const [editFaculty, setEditFaculty] = useState(user?.faculty || "");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const handleOpenEdit = () => {
+    setEditName(user?.name || "");
+    setEditPhone(user?.phone || "");
+    setEditFaculty(user?.faculty || "");
+    setEditError(null);
+    setShowEditModal(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!editName.trim()) {
+      setEditError("Nama lengkap tidak boleh kosong.");
+      return;
+    }
+
+    setEditError(null);
+    setIsSavingProfile(true);
+    try {
+      const res = await updateStudentProfile({
+        name: editName.trim(),
+        phone: editPhone.trim(),
+        faculty: editFaculty.trim(),
+      });
+
+      if (res.success) {
+        setShowEditModal(false);
+        Alert.alert("Profil Diperbarui", "Perubahan profil mahasiswa berhasil disimpan.");
+      } else {
+        setEditError(res.message || "Gagal memperbarui profil.");
+      }
+    } catch {
+      setEditError("Terjadi kesalahan saat menyimpan perubahan profil.");
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -41,14 +94,16 @@ export default function StudentProfileScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="dark" />
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
 
       {/* Header */}
       <View
         style={[
           styles.header,
           {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
             paddingTop: Math.max(
               insets.top,
               Platform.OS === "android" ? 24 : 12,
@@ -56,8 +111,10 @@ export default function StudentProfileScreen() {
           },
         ]}
       >
-        <Text style={styles.headerTitle}>Profil & Informasi TemuIn</Text>
-        <Text style={styles.headerSubtitle}>
+        <Text style={[styles.headerTitle, { color: palette.text }]}>
+          Profil & Informasi TemuIn
+        </Text>
+        <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
           Universitas Muhammadiyah Malang
         </Text>
       </View>
@@ -67,34 +124,76 @@ export default function StudentProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Civitas / Student Profile Card */}
-        <View style={styles.civitasCard}>
-          <View style={styles.civitasIconCircle}>
-            <Ionicons name="person" size={24} color="#2563EB" />
+        <View
+          style={[
+            styles.civitasCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <View
+            style={[
+              styles.civitasIconCircle,
+              { backgroundColor: palette.primaryLight },
+            ]}
+          >
+            <Ionicons name="person" size={24} color={palette.primary} />
           </View>
           <View style={styles.civitasInfo}>
-            <Text style={styles.civitasTitle}>
+            <Text style={[styles.civitasTitle, { color: palette.text }]}>
               {user?.name || "Mahasiswa Kampus"}
             </Text>
-            <Text style={styles.civitasMeta}>
+            <Text style={[styles.civitasMeta, { color: palette.primary }]}>
               {user?.nim ? `NIM: ${user.nim}` : "Mahasiswa Terdaftar"}
+              {user?.faculty ? ` • ${user.faculty}` : ""}
             </Text>
-            <Text style={styles.civitasDesc}>
+            <Text style={[styles.civitasDesc, { color: palette.textSecondary }]}>
               {user?.email || "mahasiswa@kampus.ac.id"}
+              {user?.phone ? ` • ${user.phone}` : ""}
             </Text>
           </View>
+          <TouchableOpacity
+            style={[
+              styles.editProfileBtn,
+              { backgroundColor: palette.primaryLight, borderColor: palette.border },
+            ]}
+            onPress={handleOpenEdit}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profil mahasiswa"
+          >
+            <Ionicons name="create-outline" size={16} color={palette.primary} />
+            <Text style={[styles.editProfileBtnText, { color: palette.primary }]}>
+              Edit
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        {/* SOP Kampus Section */}
-        <Text style={styles.sectionHeading}>Alur & Prosedur Kampus</Text>
+        {/* Preferensi Tampilan & Katalog */}
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Preferensi Aplikasi
+        </Text>
+        <PreferencesCard showFilterPreference />
 
-        <View style={styles.sopCard}>
+        {/* SOP Kampus Section */}
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Alur & Prosedur Kampus
+        </Text>
+
+        <View
+          style={[
+            styles.sopCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <View style={styles.sopStep}>
-            <View style={styles.sopNum}>
+            <View style={[styles.sopNum, { backgroundColor: palette.primary }]}>
               <Text style={styles.sopNumText}>1</Text>
             </View>
             <View style={styles.sopDetails}>
-              <Text style={styles.sopStepTitle}>Kehilangan Barang?</Text>
-              <Text style={styles.sopStepDesc}>
+              <Text style={[styles.sopStepTitle, { color: palette.text }]}>
+                Kehilangan Barang?
+              </Text>
+              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
                 Cari barang di katalog aplikasi. Jika terdaftar, buka detail dan
                 tekan tombol klaim. Jika belum terdaftar, datangi Pos Satpam
                 terdekat untuk membuat laporan fisik.
@@ -102,15 +201,17 @@ export default function StudentProfileScreen() {
             </View>
           </View>
 
-          <View style={styles.sopDivider} />
+          <View style={[styles.sopDivider, { backgroundColor: palette.borderMuted }]} />
 
           <View style={styles.sopStep}>
-            <View style={styles.sopNum}>
+            <View style={[styles.sopNum, { backgroundColor: palette.primary }]}>
               <Text style={styles.sopNumText}>2</Text>
             </View>
             <View style={styles.sopDetails}>
-              <Text style={styles.sopStepTitle}>Menemukan Barang?</Text>
-              <Text style={styles.sopStepDesc}>
+              <Text style={[styles.sopStepTitle, { color: palette.text }]}>
+                Menemukan Barang?
+              </Text>
+              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
                 Serahkan langsung ke Pos Satpam atau Petugas TU Fakultas.
                 Petugas berwenang yang akan menginput data dan memfoto barang ke
                 sistem.
@@ -118,15 +219,17 @@ export default function StudentProfileScreen() {
             </View>
           </View>
 
-          <View style={styles.sopDivider} />
+          <View style={[styles.sopDivider, { backgroundColor: palette.borderMuted }]} />
 
           <View style={styles.sopStep}>
-            <View style={styles.sopNum}>
+            <View style={[styles.sopNum, { backgroundColor: palette.primary }]}>
               <Text style={styles.sopNumText}>3</Text>
             </View>
             <View style={styles.sopDetails}>
-              <Text style={styles.sopStepTitle}>Verifikasi & Pengambilan</Text>
-              <Text style={styles.sopStepDesc}>
+              <Text style={[styles.sopStepTitle, { color: palette.text }]}>
+                Verifikasi & Pengambilan
+              </Text>
+              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
                 Setelah klaim diverifikasi oleh petugas, datangi Pos Keamanan
                 Kampus dengan membawa KTM/KTP fisik asli untuk serah terima
                 barang.
@@ -136,49 +239,72 @@ export default function StudentProfileScreen() {
         </View>
 
         {/* Lokasi Posko Satpam */}
-        <Text style={styles.sectionHeading}>Posko Keamanan & Pelayanan</Text>
-        <View style={styles.poskoListCard}>
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Posko Keamanan & Pelayanan
+        </Text>
+        <View
+          style={[
+            styles.poskoListCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <View style={styles.poskoItem}>
-            <Ionicons name="shield" size={18} color="#2563EB" />
+            <Ionicons name="shield" size={18} color={palette.primary} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.poskoName}>Pos Satpam Gerbang Utama</Text>
-              <Text style={styles.poskoNote}>
+              <Text style={[styles.poskoName, { color: palette.text }]}>
+                Pos Satpam Gerbang Utama
+              </Text>
+              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
                 Layanan 24 Jam • Pusat Loker Barang Temuan
               </Text>
             </View>
           </View>
 
-          <View style={styles.poskoDivider} />
+          <View style={[styles.poskoDivider, { backgroundColor: palette.borderMuted }]} />
 
           <View style={styles.poskoItem}>
-            <Ionicons name="book" size={18} color="#059669" />
+            <Ionicons name="book" size={18} color={palette.success} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.poskoName}>
+              <Text style={[styles.poskoName, { color: palette.text }]}>
                 Meja Resepsionis Perpustakaan Pusat
               </Text>
-              <Text style={styles.poskoNote}>
+              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
                 Senin - Jumat: 08.00 - 17.00 WIB
               </Text>
             </View>
           </View>
 
-          <View style={styles.poskoDivider} />
+          <View style={[styles.poskoDivider, { backgroundColor: palette.borderMuted }]} />
 
           <View style={styles.poskoItem}>
-            <Ionicons name="business" size={18} color="#D97706" />
+            <Ionicons name="business" size={18} color={palette.warning} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.poskoName}>
+              <Text style={[styles.poskoName, { color: palette.text }]}>
                 Tata Usaha Gedung Kuliah Bersama (GKB)
               </Text>
-              <Text style={styles.poskoNote}>Lantai 1 Ruang Informasi</Text>
+              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
+                Lantai 1 Ruang Informasi
+              </Text>
             </View>
           </View>
         </View>
 
         {/* Informasi Aplikasi TemuIn */}
-        <Text style={styles.sectionHeading}>Informasi Aplikasi</Text>
-        <View style={styles.appInfoCard}>
-          <View style={styles.appInfoLogoWrap}>
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Informasi Aplikasi
+        </Text>
+        <View
+          style={[
+            styles.appInfoCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <View
+            style={[
+              styles.appInfoLogoWrap,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
+          >
             <Image
               source={require('@/assets/images/logo-temuin.png')}
               style={styles.appInfoLogo}
@@ -186,39 +312,197 @@ export default function StudentProfileScreen() {
             />
           </View>
           <View style={styles.appInfoDetails}>
-            <Text style={styles.appInfoTitle}>TemuIn Mobile</Text>
+            <Text style={[styles.appInfoTitle, { color: palette.text }]}>TemuIn Mobile</Text>
             <Text style={styles.appInfoTagline}>“Temukan • Laporkan • Bertemu”</Text>
-            <Text style={styles.appInfoUniversity}>Universitas Muhammadiyah Malang</Text>
+            <Text style={[styles.appInfoUniversity, { color: palette.primary }]}>
+              Universitas Muhammadiyah Malang
+            </Text>
             <View style={styles.appInfoBadgeRow}>
-              <View style={styles.versionBadge}>
-                <Text style={styles.versionText}>v1.0.0 Resmi</Text>
+              <View
+                style={[
+                  styles.versionBadge,
+                  { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                ]}
+              >
+                <Text style={[styles.versionText, { color: palette.primary }]}>
+                  v1.0.0 Resmi
+                </Text>
               </View>
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="checkmark-circle" size={12} color="#059669" />
-                <Text style={styles.verifiedText}>Terverifikasi</Text>
+              <View
+                style={[
+                  styles.verifiedBadge,
+                  { backgroundColor: palette.successLight, borderColor: palette.success },
+                ]}
+              >
+                <Ionicons name="checkmark-circle" size={12} color={palette.success} />
+                <Text style={[styles.verifiedText, { color: palette.success }]}>
+                  Terverifikasi
+                </Text>
               </View>
             </View>
           </View>
         </View>
 
-
-
         {/* Status Notifikasi Perangkat */}
-        <Text style={styles.sectionHeading}>Notifikasi Perangkat</Text>
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Notifikasi Perangkat
+        </Text>
         <NotificationStatusCard />
 
         {/* Logout Button */}
         <TouchableOpacity
           activeOpacity={0.8}
-          style={styles.logoutBtn}
+          style={[
+            styles.logoutBtn,
+            { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+          ]}
           onPress={handleLogout}
         >
-          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-          <Text style={styles.logoutBtnText}>Keluar dari Akun Mahasiswa</Text>
+          <Ionicons name="log-out-outline" size={20} color={palette.danger} />
+          <Text style={[styles.logoutBtnText, { color: palette.danger }]}>
+            Keluar dari Akun Mahasiswa
+          </Text>
         </TouchableOpacity>
       </ScrollView>
 
       <StudentBottomNav activeTab="profile" />
+
+      {/* Modal Edit Profil Mahasiswa */}
+      <Modal
+        visible={showEditModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: palette.text }]}>
+                Ubah Profil Mahasiswa
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowEditModal(false)}
+                hitSlop={8}
+                disabled={isSavingProfile}
+              >
+                <Ionicons name="close" size={20} color={palette.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {editError ? (
+              <View
+                style={[
+                  styles.modalErrorBox,
+                  { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+                ]}
+              >
+                <Text style={[styles.modalErrorText, { color: palette.danger }]}>
+                  {editError}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.modalField}>
+              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+                Nama Lengkap
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Nama lengkap mahasiswa"
+                placeholderTextColor={palette.textMuted}
+              />
+            </View>
+
+            <View style={styles.modalField}>
+              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+                Fakultas / Prodi
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
+                value={editFaculty}
+                onChangeText={setEditFaculty}
+                placeholder="Contoh: Fakultas Teknik"
+                placeholderTextColor={palette.textMuted}
+              />
+            </View>
+
+            <View style={styles.modalField}>
+              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+                Nomor WhatsApp / HP
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
+                value={editPhone}
+                onChangeText={setEditPhone}
+                placeholder="08xxxxxxxxxx"
+                placeholderTextColor={palette.textMuted}
+                keyboardType="phone-pad"
+              />
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+                onPress={() => setShowEditModal(false)}
+                disabled={isSavingProfile}
+              >
+                <Text style={[styles.modalCancelText, { color: palette.textSecondary }]}>
+                  Batal
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalSaveBtn,
+                  { backgroundColor: palette.primary },
+                  isSavingProfile && { opacity: 0.65 },
+                ]}
+                onPress={handleSaveProfile}
+                disabled={isSavingProfile}
+              >
+                {isSavingProfile ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSaveText}>Simpan Perubahan</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -513,5 +797,93 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: "#DC2626",
+  },
+  editProfileBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  editProfileBtnText: {
+    fontSize: Typography.size.caption,
+    fontWeight: "700",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    padding: Spacing.three,
+  },
+  modalCard: {
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
+    borderWidth: 1,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: Spacing.three,
+  },
+  modalTitle: {
+    fontSize: Typography.size.title,
+    fontWeight: "700",
+  },
+  modalErrorBox: {
+    borderWidth: 1,
+    borderRadius: AppRadius.small,
+    padding: Spacing.two,
+    marginBottom: Spacing.two,
+  },
+  modalErrorText: {
+    fontSize: Typography.size.caption,
+    fontWeight: "600",
+  },
+  modalField: {
+    marginBottom: Spacing.two,
+  },
+  modalLabel: {
+    fontSize: Typography.size.caption,
+    fontWeight: "600",
+    marginBottom: Spacing.one,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: AppRadius.small,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: Typography.size.body,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: Spacing.two,
+    marginTop: Spacing.three,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  modalCancelText: {
+    fontSize: Typography.size.body,
+    fontWeight: "600",
+  },
+  modalSaveBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    borderRadius: AppRadius.small,
+  },
+  modalSaveText: {
+    color: "#FFFFFF",
+    fontSize: Typography.size.body,
+    fontWeight: "700",
   },
 });

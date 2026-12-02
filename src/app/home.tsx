@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,9 +23,10 @@ import { ItemCard } from '@/components/ItemCard';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
+import { Colors } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
-import { useNetwork } from '@/context/NetworkContext';
 
 /**
  * HOME MAHASISWA — TEMUIN UNIVERSITAS MUHAMMADIYAH MALANG
@@ -46,20 +47,28 @@ export default function StudentHomeScreen() {
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, role, isLoadingAuth } = useAuth();
   const { items, isLoading, refreshData, deleteItem } = useCampusData();
-  const { connectionState } = useNetwork();
+  const {
+    preferences,
+    resolvedTheme,
+    setPreferredFilterType,
+    setPreferredCategory,
+  } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
 
-  // 02. Loading Indicator (STATE)
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    setLoading(isLoading);
-  }, [isLoading]);
+  const selectedCategory = preferences.preferredCategory;
+  const filterType = preferences.preferredFilterType;
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('Semua');
-  const [filterType, setFilterType] = useState<'all' | 'lost' | 'found'>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showPoskoModal, setShowPoskoModal] = useState(false);
+
+  const handleSelectCategory = (cat: string) => {
+    setPreferredCategory(cat).catch(() => {});
+  };
+
+  const handleSelectFilterType = (nextType: 'all' | 'lost' | 'found') => {
+    setPreferredFilterType(nextType).catch(() => {});
+  };
 
   // 06. RE-FETCH & Rubrik: Custom Async Function dengan .then(), .catch(), .finally()
   const handleRefresh = () => {
@@ -146,12 +155,16 @@ export default function StudentHomeScreen() {
       {/* 1. Sapaan Mahasiswa & Indikator Status Koneksi Compact */}
       <View style={styles.greetingRow}>
         <View style={styles.greetingTextWrap}>
-          <Text style={styles.greetingSub}>Selamat Datang,</Text>
-          <Text style={styles.greetingName} numberOfLines={1}>
+          <Text style={[styles.greetingSub, { color: palette.textSecondary }]}>
+            Selamat Datang,
+          </Text>
+          <Text style={[styles.greetingName, { color: palette.text }]} numberOfLines={1}>
             {user?.name || 'Mahasiswa Kampus'}
           </Text>
-          <Text style={styles.greetingMeta} numberOfLines={1}>
-            {user?.nim ? `NIM: ${user.nim} • ` : ''}Universitas Muhammadiyah Malang
+          <Text style={[styles.greetingMeta, { color: palette.primary }]} numberOfLines={1}>
+            {user?.nim ? `NIM: ${user.nim} • ` : ''}
+            {user?.faculty ? `${user.faculty} • ` : ''}
+            Universitas Muhammadiyah Malang
           </Text>
         </View>
 
@@ -187,68 +200,83 @@ export default function StudentHomeScreen() {
       {/* 4. Ringkasan Jumlah Barang & Laporan Kampus (Real Application Data) */}
       <View style={styles.statsSummaryRow}>
         <TouchableOpacity
-          style={styles.statBox}
+          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
           activeOpacity={0.7}
-          onPress={() => setFilterType('found')}
+          onPress={() => handleSelectFilterType('found')}
         >
-          <View style={[styles.statIconBadge, { backgroundColor: '#DCFCE7' }]}>
-            <Ionicons name="archive" size={16} color="#15803D" />
+          <View style={[styles.statIconBadge, { backgroundColor: palette.successLight }]}>
+            <Ionicons name="archive" size={16} color={palette.success} />
           </View>
-          <Text style={styles.statNumber}>{totalFoundCount}</Text>
-          <Text style={styles.statLabel}>Temuan Aktif</Text>
+          <Text style={[styles.statNumber, { color: palette.text }]}>{totalFoundCount}</Text>
+          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Temuan Aktif</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.statBox}
+          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
           activeOpacity={0.7}
-          onPress={() => setFilterType('lost')}
+          onPress={() => handleSelectFilterType('lost')}
         >
-          <View style={[styles.statIconBadge, { backgroundColor: '#FEE2E2' }]}>
-            <Ionicons name="alert-circle" size={16} color="#DC2626" />
+          <View style={[styles.statIconBadge, { backgroundColor: palette.dangerLight }]}>
+            <Ionicons name="alert-circle" size={16} color={palette.danger} />
           </View>
-          <Text style={styles.statNumber}>{totalLostCount}</Text>
-          <Text style={styles.statLabel}>Laporan Hilang</Text>
+          <Text style={[styles.statNumber, { color: palette.text }]}>{totalLostCount}</Text>
+          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Laporan Hilang</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.statBox}
+          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
           activeOpacity={0.7}
           onPress={() => {
             if (myReports.length > 0) {
-              setFilterType('lost');
+              handleSelectFilterType('lost');
             } else {
               router.push('/report-lost');
             }
           }}
         >
-          <View style={[styles.statIconBadge, { backgroundColor: '#EFF6FF' }]}>
-            <Ionicons name="newspaper" size={16} color="#2563EB" />
+          <View style={[styles.statIconBadge, { backgroundColor: palette.primaryLight }]}>
+            <Ionicons name="newspaper" size={16} color={palette.primary} />
           </View>
-          <Text style={styles.statNumber}>{myReportsCount}</Text>
-          <Text style={styles.statLabel}>Laporan Saya</Text>
+          <Text style={[styles.statNumber, { color: palette.text }]}>{myReportsCount}</Text>
+          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Laporan Saya</Text>
         </TouchableOpacity>
       </View>
 
       {/* Status Laporan Milik Mahasiswa */}
       {myReports.length > 0 && (
-        <View style={styles.myReportsSection}>
+        <View
+          style={[
+            styles.myReportsSection,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionHeaderLeft}>
-              <Ionicons name="newspaper-outline" size={16} color="#2563EB" />
-              <Text style={styles.sectionTitle}>Status Laporan Saya</Text>
+              <Ionicons name="newspaper-outline" size={16} color={palette.primary} />
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                Status Laporan Saya
+              </Text>
             </View>
-            <Text style={styles.reportCountText}>{myReports.length} Laporan</Text>
+            <Text style={[styles.reportCountText, { color: palette.textSecondary }]}>
+              {myReports.length} Laporan
+            </Text>
           </View>
 
           {myReports.map((report) => (
-            <View key={report.id} style={styles.myReportCard}>
+            <View
+              key={report.id}
+              style={[
+                styles.myReportCard,
+                { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+              ]}
+            >
               <TouchableOpacity
                 style={styles.myReportMainTap}
                 onPress={() => router.push(`/item/${report.id}` as any)}
                 activeOpacity={0.7}
               >
                 <View style={styles.myReportHeader}>
-                  <Text style={styles.myReportTitle} numberOfLines={1}>
+                  <Text style={[styles.myReportTitle, { color: palette.text }]} numberOfLines={1}>
                     {report.title}
                   </Text>
                   <StatusBadge
@@ -260,7 +288,7 @@ export default function StudentHomeScreen() {
                     size="small"
                   />
                 </View>
-                <Text style={styles.myReportMeta}>
+                <Text style={[styles.myReportMeta, { color: palette.textSecondary }]}>
                   📍 {report.location} • {report.date}
                 </Text>
               </TouchableOpacity>
@@ -298,18 +326,23 @@ export default function StudentHomeScreen() {
 
       {/* 7. Search Bar & Horizontal Category Filter */}
       <View style={styles.searchSection}>
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#64748B" style={styles.searchIcon} />
+        <View
+          style={[
+            styles.searchBar,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Ionicons name="search" size={18} color={palette.textSecondary} style={styles.searchIcon} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: palette.text }]}
             placeholder="Cari nama barang, gedung, fakultas..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={palette.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={10}>
-              <Ionicons name="close-circle" size={18} color="#94A3B8" />
+              <Ionicons name="close-circle" size={18} color={palette.textMuted} />
             </TouchableOpacity>
           )}
         </View>
@@ -324,14 +357,20 @@ export default function StudentHomeScreen() {
             const isActive = selectedCategory === cat;
             return (
               <TouchableOpacity
-                style={[styles.categoryChip, isActive && styles.categoryChipActive]}
-                onPress={() => setSelectedCategory(cat)}
+                style={[
+                  styles.categoryChip,
+                  {
+                    backgroundColor: isActive ? palette.primary : palette.surface,
+                    borderColor: isActive ? palette.primary : palette.border,
+                  },
+                ]}
+                onPress={() => handleSelectCategory(cat)}
                 activeOpacity={0.7}
               >
                 <Text
                   style={[
                     styles.categoryChipText,
-                    isActive && styles.categoryChipTextActive,
+                    { color: isActive ? '#FFFFFF' : palette.textSecondary },
                   ]}
                 >
                   {cat}
@@ -345,39 +384,60 @@ export default function StudentHomeScreen() {
       {/* 8. List Header & Filter Toggle */}
       <View style={styles.listHeaderRow}>
         <View style={styles.listHeaderLeft}>
-          <Text style={styles.listTitle}>Katalog Barang Kampus</Text>
-          <Text style={styles.listSubtitle}>
+          <Text style={[styles.listTitle, { color: palette.text }]}>Katalog Barang Kampus</Text>
+          <Text style={[styles.listSubtitle, { color: palette.textSecondary }]}>
             Menampilkan {filteredItems.length} barang tercatat
           </Text>
         </View>
 
-        <View style={styles.typeToggle}>
+        <View style={[styles.typeToggle, { backgroundColor: palette.surfaceMuted }]}>
           <TouchableOpacity
-            style={[styles.toggleBtn, filterType === 'all' && styles.toggleBtnActive]}
-            onPress={() => setFilterType('all')}
+            style={[
+              styles.toggleBtn,
+              filterType === 'all' && { backgroundColor: palette.surface },
+            ]}
+            onPress={() => handleSelectFilterType('all')}
           >
             <Text
-              style={[styles.toggleText, filterType === 'all' && styles.toggleTextActive]}
+              style={[
+                styles.toggleText,
+                { color: filterType === 'all' ? palette.text : palette.textSecondary },
+                filterType === 'all' && styles.toggleTextActive,
+              ]}
             >
               Semua
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.toggleBtn, filterType === 'found' && styles.toggleBtnActive]}
-            onPress={() => setFilterType('found')}
+            style={[
+              styles.toggleBtn,
+              filterType === 'found' && { backgroundColor: palette.surface },
+            ]}
+            onPress={() => handleSelectFilterType('found')}
           >
             <Text
-              style={[styles.toggleText, filterType === 'found' && styles.toggleTextActive]}
+              style={[
+                styles.toggleText,
+                { color: filterType === 'found' ? palette.text : palette.textSecondary },
+                filterType === 'found' && styles.toggleTextActive,
+              ]}
             >
               Temuan
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.toggleBtn, filterType === 'lost' && styles.toggleBtnActive]}
-            onPress={() => setFilterType('lost')}
+            style={[
+              styles.toggleBtn,
+              filterType === 'lost' && { backgroundColor: palette.surface },
+            ]}
+            onPress={() => handleSelectFilterType('lost')}
           >
             <Text
-              style={[styles.toggleText, filterType === 'lost' && styles.toggleTextActive]}
+              style={[
+                styles.toggleText,
+                { color: filterType === 'lost' ? palette.text : palette.textSecondary },
+                filterType === 'lost' && styles.toggleTextActive,
+              ]}
             >
               Hilang
             </Text>
@@ -388,20 +448,27 @@ export default function StudentHomeScreen() {
   );
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="dark" />
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       {/* Top Navbar dengan Logo TemuIn Resmi */}
       <View
         style={[
           styles.topBar,
           {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
             paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
           },
         ]}
       >
         <View style={styles.brandRow}>
-          <View style={styles.logoBadge}>
+          <View
+            style={[
+              styles.logoBadge,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
             <Image
               source={require('@/assets/images/logo-temuin.png')}
               style={styles.topLogoImage}
@@ -409,10 +476,10 @@ export default function StudentHomeScreen() {
             />
           </View>
           <View style={styles.brandInfoWrap}>
-            <Text style={styles.brandName}>
+            <Text style={[styles.brandName, { color: palette.text }]}>
               Temu<Text style={styles.brandHighlight}>In</Text>
             </Text>
-            <Text style={styles.brandTagline} numberOfLines={1}>
+            <Text style={[styles.brandTagline, { color: palette.textSecondary }]} numberOfLines={1}>
               Universitas Muhammadiyah Malang
             </Text>
           </View>
@@ -420,13 +487,13 @@ export default function StudentHomeScreen() {
 
         <View style={styles.topRightActions}>
           <TouchableOpacity
-            style={styles.poskoBtn}
+            style={[styles.poskoBtn, { backgroundColor: palette.surfaceMuted }]}
             onPress={() => setShowPoskoModal(true)}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Buka informasi posko keamanan kampus"
           >
-            <Ionicons name="shield-checkmark-outline" size={18} color="#1E293B" />
+            <Ionicons name="shield-checkmark-outline" size={18} color={palette.text} />
           </TouchableOpacity>
         </View>
       </View>
@@ -456,7 +523,7 @@ export default function StudentHomeScreen() {
           </View>
         )}
         ListEmptyComponent={
-          loading ? (
+          isLoading ? (
             <View style={styles.loadingWrap}>
               <ActivityIndicator size="large" color="#0266B3" />
               <Text style={styles.loadingText}>Memuat data barang dari server...</Text>
