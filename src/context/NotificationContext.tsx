@@ -17,7 +17,8 @@ import {
   savePushToken,
   subscribeToPushTokenRefresh,
 } from '@/services/notifications/pushService';
-
+import { isPerfMonitoringEnabled } from '@/hooks/use-render-count';
+//
 export interface NotificationContextType {
   status: PushRegistrationStatus;
   statusMessage: string;
@@ -42,6 +43,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const registeredForUserIdRef = useRef<string | null>(null);
   const lastHandledIdentifierRef = useRef<string | null>(null);
   const pendingPayloadRef = useRef<NotificationPayloadData | null>(null);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const registerNow = useCallback(
     async (options?: { showFeedback?: boolean }) => {
@@ -137,8 +139,24 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     return () => {
       unsubscribeRefresh();
+      if (isPerfMonitoringEnabled()) {
+        console.log('[cleanup] PushTokenRefresh listener dilepas');
+      }
     };
   }, [isLoadingAuth, isAuthenticated, user?.id, registerNow]);
+
+  // Bersihkan timer navigasi tertunda saat NotificationProvider unmount
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+        if (isPerfMonitoringEnabled()) {
+          console.log('[cleanup] Notification navigation timer dilepas');
+        }
+      }
+    };
+  }, []);
 
   const navigateWithPayload = useCallback(
     (payload: NotificationPayloadData) => {
@@ -153,7 +171,11 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
 
       pendingPayloadRef.current = null;
-      setTimeout(() => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
         router.push(targetRoute);
       }, 50);
     },
@@ -200,6 +222,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     return () => {
       subscription.remove();
+      if (isPerfMonitoringEnabled()) {
+        console.log('[cleanup] NotificationResponseReceivedListener dilepas');
+      }
     };
   }, [handleNotificationResponse]);
 

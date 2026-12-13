@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,6 +12,7 @@ import { SafeImage } from './SafeImage';
 import { StatusBadge } from './StatusBadge';
 
 import { AppRadius, Colors, Typography } from '@/constants/theme';
+import { isPerfBeforeMode, useRenderCount } from '@/hooks/use-render-count';
 import { useTheme } from '@/hooks/use-theme';
 import { CampusItem } from '@/types';
 
@@ -21,17 +22,19 @@ interface ItemCardProps {
   isAdmin?: boolean;
 }
 
-export const ItemCard: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = false }) => {
+const ItemCardComponent: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = false }) => {
+  useRenderCount(`ItemCard(${item.id})`);
   const router = useRouter();
   const theme = useTheme();
 
-  const handlePress = () => {
+  // Optimasi Task 02: useCallback agar handler klik kartu tidak dibuat ulang setiap render
+  const handlePress = useCallback(() => {
     if (onPress) {
       onPress();
     } else {
       router.push(`/item/${item.id}` as any);
     }
-  };
+  }, [onPress, router, item.id]);
 
   const isLost = item.type === 'lost';
 
@@ -99,6 +102,23 @@ export const ItemCard: React.FC<ItemCardProps> = ({ item, onPress, isAdmin = fal
     </TouchableOpacity>
   );
 };
+
+// Optimasi Task 02: React.memo mencegah setiap ItemCard di FlatList re-render saat parent
+// (StudentHomeScreen / ExploreScreen) berubah state lokalnya (mis. ketik search atau buka modal).
+export const ItemCard = React.memo(ItemCardComponent, (prevProps, nextProps) => {
+  if (isPerfBeforeMode()) {
+    return false;
+  }
+  return (
+    prevProps.item.id === nextProps.item.id &&
+    prevProps.item.status === nextProps.item.status &&
+    prevProps.item.title === nextProps.item.title &&
+    prevProps.item.image === nextProps.item.image &&
+    prevProps.item.location === nextProps.item.location &&
+    prevProps.isAdmin === nextProps.isAdmin &&
+    prevProps.onPress === nextProps.onPress
+  );
+});
 
 const styles = StyleSheet.create({
   cardContainer: {

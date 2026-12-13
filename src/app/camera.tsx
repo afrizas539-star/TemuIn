@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
+//
 /**
  * ============================================================================
  * MODUL PRAKTIKUM MINGGU 7: AKSES SENSOR & KAMERA PERANGKAT

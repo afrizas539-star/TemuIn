@@ -76,7 +76,12 @@ export default function WelcomeSplashScreen() {
       }
     }, 700);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (__DEV__) {
+        console.log('[cleanup] Splash navigation timer dilepas');
+      }
+    };
   }, [isLoadingAuth, isAuthenticated, role]);
 
   return (

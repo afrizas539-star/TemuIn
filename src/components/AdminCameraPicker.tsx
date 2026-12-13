@@ -89,7 +89,8 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.8,
+        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk menekan ukuran file & RAM
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -119,7 +120,8 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.8,
+        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk menekan ukuran file & RAM
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {

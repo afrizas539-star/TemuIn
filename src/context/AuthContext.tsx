@@ -1,5 +1,8 @@
+//
 import { Session } from '@supabase/supabase-js';
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+
+import { usePerfBeforeMode } from '@/hooks/use-render-count';
 
 import { supabase } from '@/lib/supabase';
 import { apiService } from '@/services/api/apiService';
@@ -177,6 +180,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       mounted = false;
       subscription.unsubscribe();
+      if (__DEV__) {
+        console.log('[cleanup] Supabase onAuthStateChange subscription dilepas');
+      }
     };
   }, []);
 
@@ -597,29 +603,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isStudent = role === 'student';
   const isAdminAuthenticated = isAuthenticated && isAdmin;
 
+  // Optimasi Task 02: Stabilkan referensi value AuthContext dengan useMemo agar consumer
+  // (StudentHomeScreen, ExploreScreen, dll.) tidak ikut re-render saat state Auth tidak berubah.
+  const rawContextValue: AuthContextType = {
+    session,
+    user,
+    role,
+    isAuthenticated,
+    isAdmin,
+    isStudent,
+    isAdminAuthenticated,
+    adminProfile,
+    isLoadingAuth,
+    isSubmitting,
+    signUp,
+    loginAsStudent,
+    loginAsAdmin,
+    login,
+    logout,
+    updateProfile,
+    updateStudentProfile,
+    refreshUserProfile,
+  };
+
+  const memoizedContextValue = useMemo(
+    () => rawContextValue,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session, user, role, isAuthenticated, isAdmin, isStudent, isAdminAuthenticated, adminProfile, isLoadingAuth, isSubmitting]
+  );
+
+  const beforeMode = usePerfBeforeMode();
+  const contextValue = beforeMode ? rawContextValue : memoizedContextValue;
+
   return (
-    <AuthContext.Provider
-      value={{
-        session,
-        user,
-        role,
-        isAuthenticated,
-        isAdmin,
-        isStudent,
-        isAdminAuthenticated,
-        adminProfile,
-        isLoadingAuth,
-        isSubmitting,
-        signUp,
-        loginAsStudent,
-        loginAsAdmin,
-        login,
-        logout,
-        updateProfile,
-        updateStudentProfile,
-        refreshUserProfile,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

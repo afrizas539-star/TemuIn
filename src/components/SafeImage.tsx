@@ -1,14 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image as ExpoImage, ImageContentFit } from 'expo-image';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   ImageResizeMode,
   ImageStyle,
   StyleProp,
   StyleSheet,
   View,
 } from 'react-native';
+
+import { usePerfBeforeMode } from '@/hooks/use-render-count';
 
 export const DEFAULT_LOST_IMAGE_PLACEHOLDER =
   'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?q=80&w=600&auto=format&fit=crop';
@@ -37,6 +39,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   resizeMode = 'cover',
   accessibilityLabel,
 }) => {
+  const beforeMode = usePerfBeforeMode();
   const defaultPlaceholder =
     fallbackType === 'found'
       ? DEFAULT_FOUND_IMAGE_PLACEHOLDER
@@ -70,12 +73,22 @@ export const SafeImage: React.FC<SafeImageProps> = ({
     setIsLoading(false);
   };
 
+  const contentFit: ImageContentFit =
+    resizeMode === 'contain' || resizeMode === 'cover'
+      ? resizeMode
+      : resizeMode === 'stretch'
+        ? 'fill'
+        : 'cover';
+
   return (
     <View style={[styles.container, style]}>
-      <Image
+      {/* Optimasi Task 02: Menggunakan expo-image dengan cache memory-disk agar foto katalog tidak di-decode ulang saat scroll */}
+      <ExpoImage
         source={{ uri: currentUri }}
         style={[StyleSheet.absoluteFill, style]}
-        resizeMode={resizeMode}
+        contentFit={contentFit}
+        cachePolicy={beforeMode ? 'none' : 'memory-disk'}
+        transition={beforeMode ? 0 : 150}
         onLoadStart={() => setIsLoading(true)}
         onLoadEnd={() => setIsLoading(false)}
         onError={handleError}

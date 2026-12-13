@@ -167,6 +167,9 @@ export function useAppLifecycle(options: UseAppLifecycleOptions = {}): AppLifecy
 
     return () => {
       subscription.remove();
+      if (__DEV__) {
+        console.log('[cleanup] AppState listener (useAppLifecycle) dilepas');
+      }
     };
   }, []);
 

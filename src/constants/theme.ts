@@ -36,6 +36,7 @@ export const Colors = {
     primary: "#0266B3",
     primaryHover: "#005291",
     primaryLight: "#E8F2FA",
+    onPrimary: "#FFFFFF",
 
     // Warna Semantik Fungsional
     danger: "#B4532A",
@@ -62,6 +63,7 @@ export const Colors = {
     primary: "#3B8FD9",
     primaryHover: "#2A7BC4",
     primaryLight: "#1B2C3C",
+    onPrimary: "#FFFFFF",
 
     danger: "#E06D44",
     dangerLight: "#3D251C",

@@ -390,7 +390,7 @@ export default function AdminCreateReportScreen() {
     </KeyboardAvoidingView>
   );
 }
-
+//
 const styles = StyleSheet.create({
   locationInputRow: {
     flexDirection: 'row',

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { ItemCard } from '@/components/ItemCard';
+import { DevProfiler } from '@/components/PerfMonitor';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
@@ -27,6 +28,7 @@ import { Colors } from '@/constants/theme';
 import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { usePerfBeforeMode, useRenderCount } from '@/hooks/use-render-count';
 
 /**
  * HOME MAHASISWA — TEMUIN UNIVERSITAS MUHAMMADIYAH MALANG
@@ -43,6 +45,7 @@ import { useCampusData } from '@/context/CampusDataContext';
  * 9. Navigasi Bawah Terpadu (Home, Explore, Klaim, Bantuan)
  */
 export default function StudentHomeScreen() {
+  useRenderCount('StudentHomeScreen');
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, role, isLoadingAuth } = useAuth();
@@ -62,16 +65,22 @@ export default function StudentHomeScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showPoskoModal, setShowPoskoModal] = useState(false);
 
-  const handleSelectCategory = (cat: string) => {
-    setPreferredCategory(cat).catch(() => {});
-  };
+  const handleSelectCategory = useCallback(
+    (cat: string) => {
+      setPreferredCategory(cat).catch(() => {});
+    },
+    [setPreferredCategory]
+  );
 
-  const handleSelectFilterType = (nextType: 'all' | 'lost' | 'found') => {
-    setPreferredFilterType(nextType).catch(() => {});
-  };
+  const handleSelectFilterType = useCallback(
+    (nextType: 'all' | 'lost' | 'found') => {
+      setPreferredFilterType(nextType).catch(() => {});
+    },
+    [setPreferredFilterType]
+  );
 
   // 06. RE-FETCH & Rubrik: Custom Async Function dengan .then(), .catch(), .finally()
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     refreshData()
       .then(() => {
@@ -83,7 +92,7 @@ export default function StudentHomeScreen() {
       .finally(() => {
         setIsRefreshing(false);
       });
-  };
+  }, [refreshData]);
 
   // 05. DELETE & Error Handling: Batalkan/Hapus Laporan Milik Mahasiswa dengan .then() dan .catch()
   const handleDeleteReport = (report: (typeof myReports)[0]) => {
@@ -109,42 +118,97 @@ export default function StudentHomeScreen() {
     );
   };
 
-  // Laporan kehilangan milik mahasiswa yang sedang login
-  const myReports = items.filter(
-    (item) =>
-      item.type === 'lost' &&
-      (item.userId === user?.id ||
-        (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
-  );
+  const beforeMode = usePerfBeforeMode();
 
-  // Katalog publik: Barang temuan + barang hilang yang disetujui
-  const publicItems = items.filter((item) => {
-    if (item.type === 'found') return true;
-    return item.verificationStatus === 'Disetujui' || !item.verificationStatus;
-  });
+  // Optimasi Task 02: useMemo untuk agregasi & filter pada StudentHomeScreen
+  // agar tidak menghitung ulang 5 array saat state UI lain (mis. modal posko) berubah.
+  const computedData = useMemo(() => {
+    const myReportsList = items.filter(
+      (item) =>
+        item.type === 'lost' &&
+        (item.userId === user?.id ||
+          (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
+    );
 
-  // Statistik Real-time dari data aplikasi yang sebenarnya
-  const totalFoundCount = items.filter(
-    (i) => i.type === 'found' && (i.status === 'TERSEDIA' || i.status === 'Barang Ditemukan')
-  ).length;
-  const totalLostCount = items.filter((i) => i.type === 'lost').length;
-  const myReportsCount = myReports.length;
+    const publicItemsList = items.filter((item) => {
+      if (item.type === 'found') return true;
+      return item.verificationStatus === 'Disetujui' || !item.verificationStatus;
+    });
 
-  // Filter katalog berdasarkan kata kunci, kategori, dan tipe
-  const filteredItems = publicItems.filter((item) => {
-    const matchCategory =
-      selectedCategory === 'Semua' || item.category === selectedCategory;
-    const matchType = filterType === 'all' || item.type === filterType;
+    const foundCount = items.filter(
+      (i) => i.type === 'found' && (i.status === 'TERSEDIA' || i.status === 'Barang Ditemukan')
+    ).length;
+    const lostCount = items.filter((i) => i.type === 'lost').length;
+
     const q = searchQuery.toLowerCase().trim();
-    const matchSearch =
-      !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.location.toLowerCase().includes(q) ||
-      item.faculty.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.status.toLowerCase().includes(q);
-    return matchCategory && matchType && matchSearch;
-  });
+    const filtered = publicItemsList.filter((item) => {
+      const matchCategory =
+        selectedCategory === 'Semua' || item.category === selectedCategory;
+      const matchType = filterType === 'all' || item.type === filterType;
+      const matchSearch =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q) ||
+        item.faculty.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q);
+      return matchCategory && matchType && matchSearch;
+    });
+
+    return {
+      myReports: myReportsList,
+      totalFoundCount: foundCount,
+      totalLostCount: lostCount,
+      myReportsCount: myReportsList.length,
+      filteredItems: filtered,
+    };
+  }, [items, user, searchQuery, selectedCategory, filterType]);
+
+  const myReports = beforeMode
+    ? items.filter(
+        (item) =>
+          item.type === 'lost' &&
+          (item.userId === user?.id ||
+            (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
+      )
+    : computedData.myReports;
+  const totalFoundCount = beforeMode
+    ? items.filter(
+        (i) => i.type === 'found' && (i.status === 'TERSEDIA' || i.status === 'Barang Ditemukan')
+      ).length
+    : computedData.totalFoundCount;
+  const totalLostCount = beforeMode
+    ? items.filter((i) => i.type === 'lost').length
+    : computedData.totalLostCount;
+  const myReportsCount = beforeMode ? myReports.length : computedData.myReportsCount;
+  const filteredItems = beforeMode
+    ? items
+        .filter((item) => item.type === 'found' || item.verificationStatus === 'Disetujui' || !item.verificationStatus)
+        .filter((item) => {
+          const matchCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
+          const matchType = filterType === 'all' || item.type === filterType;
+          const q = searchQuery.toLowerCase().trim();
+          const matchSearch =
+            !q ||
+            item.title.toLowerCase().includes(q) ||
+            item.location.toLowerCase().includes(q) ||
+            item.faculty.toLowerCase().includes(q) ||
+            item.description.toLowerCase().includes(q) ||
+            item.status.toLowerCase().includes(q);
+          return matchCategory && matchType && matchSearch;
+        })
+    : computedData.filteredItems;
+
+  // Optimasi Task 02: useCallback untuk keyExtractor dan renderItem FlatList agar ItemCard ter-memo efektif
+  const keyExtractor = useCallback((item: (typeof items)[0]) => item.id, []);
+  const renderItemCard = useCallback(
+    ({ item }: { item: (typeof items)[0] }) => (
+      <View style={styles.cardItemWrapper}>
+        <ItemCard item={item} />
+      </View>
+    ),
+    []
+  );
 
   if (isLoadingAuth || !isAuthenticated || role !== 'student') {
     return null;
@@ -448,7 +512,8 @@ export default function StudentHomeScreen() {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: palette.background }]}>
+    <DevProfiler id="StudentHomeScreen">
+      <View style={[styles.container, { backgroundColor: palette.background }]}>
       <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       {/* Top Navbar dengan Logo TemuIn Resmi */}
@@ -501,8 +566,12 @@ export default function StudentHomeScreen() {
       {/* List Katalog Barang */}
       <FlatList
         data={filteredItems}
-        keyExtractor={(item) => item.id}
+        keyExtractor={beforeMode ? (item) => item.id : keyExtractor}
         ListHeaderComponent={renderHeader}
+        initialNumToRender={beforeMode ? 10 : 6}
+        maxToRenderPerBatch={beforeMode ? 10 : 6}
+        windowSize={beforeMode ? 21 : 5}
+        removeClippedSubviews={!beforeMode && Platform.OS === 'android'}
         contentContainerStyle={[
           styles.listContainer,
           {
@@ -517,11 +586,15 @@ export default function StudentHomeScreen() {
             colors={['#2563EB']}
           />
         }
-        renderItem={({ item }) => (
-          <View style={styles.cardItemWrapper}>
-            <ItemCard item={item} />
-          </View>
-        )}
+        renderItem={
+          beforeMode
+            ? ({ item }) => (
+                <View style={styles.cardItemWrapper}>
+                  <ItemCard item={item} />
+                </View>
+              )
+            : renderItemCard
+        }
         ListEmptyComponent={
           isLoading ? (
             <View style={styles.loadingWrap}>
@@ -574,6 +647,7 @@ export default function StudentHomeScreen() {
         </View>
       </Modal>
     </View>
+    </DevProfiler>
   );
 }
 

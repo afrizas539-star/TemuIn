@@ -47,7 +47,8 @@ export const ImagePickerButton: React.FC<ImagePickerButtonProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect,
-        quality: 0.8,
+        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk menekan ukuran upload & RAM
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -60,7 +61,7 @@ export const ImagePickerButton: React.FC<ImagePickerButtonProps> = ({
       setLoading(false);
     }
   };
-
+//
   return (
     <View style={styles.container}>
       {imageUri ? (

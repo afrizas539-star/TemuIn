@@ -105,12 +105,21 @@ export function claimToRow(claim: Partial<ClaimRequest>): Record<string, any> {
 
 // ─── ITEMS CRUD ─────────────────────────────────────────────────────────────
 
-export async function getAllItemsFromDatabase(): Promise<CampusItem[]> {
+// Optimasi Task 02: Batasi jumlah baris awal (pagination) agar query Supabase tidak memuat data tanpa batas
+const DEFAULT_ITEMS_LIMIT = 100;
+
+export async function getAllItemsFromDatabase(
+  limit: number = DEFAULT_ITEMS_LIMIT,
+  offset: number = 0
+): Promise<CampusItem[]> {
   try {
+    const safeOffset = Math.max(0, offset);
+    const safeEnd = safeOffset + Math.max(1, limit) - 1;
     const { data, error } = await supabase
       .from('items')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .range(safeOffset, safeEnd);
 
     if (error) {
       console.error('[dataService] getAllItems error:', error.message);
@@ -201,6 +210,9 @@ export function subscribeToItems(onUpdate: (items: CampusItem[]) => void): () =>
 
   return () => {
     supabase.removeChannel(channel);
+    if (__DEV__) {
+      console.log('[cleanup] Supabase Realtime channel public:items dilepas');
+    }
   };
 }
 
@@ -281,5 +293,8 @@ export function subscribeToClaims(onUpdate: (claims: ClaimRequest[]) => void): (
 
   return () => {
     supabase.removeChannel(channel);
+    if (__DEV__) {
+      console.log('[cleanup] Supabase Realtime channel public:items dilepas');
+    }
   };
 }

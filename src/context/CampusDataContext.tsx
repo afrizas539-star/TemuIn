@@ -115,8 +115,10 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
     // Subscribe ke Supabase realtime via campusRepository
     const unsubscribe = campusRepository.subscribe((state) => {
+      if (!isMounted) return;
       setItems(state.items);
       setClaims(state.claims);
       setIsLoading(false);
@@ -127,20 +129,28 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     campusRepository
       .refreshData()
       .then(() => {
+        if (!isMounted) return;
         setIsBackendConnected(true);
         setLastSyncedAt(new Date());
       })
       .catch((err) => {
+        if (!isMounted) return;
         console.warn('[CampusData] Gagal memuat data awal:', err);
         setIsBackendConnected(false);
       })
       .finally(() => {
         isRefreshingRef.current = false;
-        setIsLoading(false);
+        if (isMounted) {
+          setIsLoading(false);
+        }
       });
 
     return () => {
+      isMounted = false;
       unsubscribe();
+      if (__DEV__) {
+        console.log('[cleanup] CampusRepository subscription dilepas');
+      }
     };
   }, [refreshData]);
 

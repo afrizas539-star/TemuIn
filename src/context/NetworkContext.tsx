@@ -151,6 +151,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
       unsubscribeNetInfo();
       clearInterval(intervalId);
       subscriptionAppState.remove();
+      if (__DEV__) {
+        console.log('[cleanup] NetworkContext (NetInfo, interval, AppState) dilepas');
+      }
     };
   }, [checkHealthAndNetwork]);
 

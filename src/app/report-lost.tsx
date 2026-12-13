@@ -297,7 +297,8 @@ export default function StudentReportLostScreen() {
       }
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: true,
-        quality: 0.8,
+        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk mengurangi ukuran upload & pemakaian RAM
+        quality: 0.6,
       });
       if (!result.canceled && result.assets && result.assets[0]?.uri) {
         await processAndUploadPhoto(result.assets[0].uri);
@@ -708,7 +709,7 @@ export default function StudentReportLostScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-
+//
       {/* Modal Peta Interaktif Kampus III UMM */}
       <InteractiveCampusMapModal
         visible={showMapModal}

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react'; // <-- Tambahkan useEffect di sini
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -23,6 +23,7 @@ import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useCampusData } from '@/context/CampusDataContext';
 
 import { useAuth } from '@/context/AuthContext';
+import { usePerfBeforeMode } from '@/hooks/use-render-count';
 
 export default function ExploreScreen() {
   const router = useRouter();
@@ -75,26 +76,39 @@ export default function ExploreScreen() {
       });
   };
 
-  // Hanya barang temuan dan barang hilang yang sudah disetujui admin
-  const publicItems = items.filter(
-    (item) => item.type === 'found' || item.verificationStatus === 'Disetujui' || !item.verificationStatus
-  );
+  const beforeMode = usePerfBeforeMode();
 
-  const filteredItems = publicItems.filter((item) => {
-    const matchCat = selectedCategory === 'Semua' || item.category === selectedCategory;
-    const matchFac =
-      selectedFaculty === 'Semua Fakultas' ||
-      item.faculty.toLowerCase().includes(selectedFaculty.toLowerCase());
-    const matchType = selectedType === 'all' || item.type === selectedType;
+  // Optimasi Task 02: useMemo untuk filter katalog pada ExploreScreen
+  const filteredItems = useMemo(() => {
+    const publicItems = items.filter(
+      (item) => item.type === 'found' || item.verificationStatus === 'Disetujui' || !item.verificationStatus
+    );
     const q = search.trim().toLowerCase();
-    const matchSearch =
-      !q ||
-      item.title.toLowerCase().includes(q) ||
-      item.location.toLowerCase().includes(q) ||
-      item.description.toLowerCase().includes(q) ||
-      item.faculty.toLowerCase().includes(q);
-    return matchCat && matchFac && matchType && matchSearch;
-  });
+    return publicItems.filter((item) => {
+      const matchCat = selectedCategory === 'Semua' || item.category === selectedCategory;
+      const matchFac =
+        selectedFaculty === 'Semua Fakultas' ||
+        item.faculty.toLowerCase().includes(selectedFaculty.toLowerCase());
+      const matchType = selectedType === 'all' || item.type === selectedType;
+      const matchSearch =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.faculty.toLowerCase().includes(q);
+      return matchCat && matchFac && matchType && matchSearch;
+    });
+  }, [items, selectedCategory, selectedFaculty, selectedType, search]);
+
+  const keyExtractor = useCallback((item: (typeof items)[0]) => item.id, []);
+  const renderExploreItem = useCallback(
+    ({ item }: { item: (typeof items)[0] }) => (
+      <View style={styles.cardWrap}>
+        <ItemCard item={item} />
+      </View>
+    ),
+    []
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
@@ -278,7 +292,11 @@ export default function ExploreScreen() {
       {/* Items List */}
       <FlatList
         data={filteredItems}
-        keyExtractor={(item) => item.id}
+        keyExtractor={beforeMode ? (item) => item.id : keyExtractor}
+        initialNumToRender={beforeMode ? 10 : 8}
+        maxToRenderPerBatch={beforeMode ? 10 : 6}
+        windowSize={beforeMode ? 21 : 5}
+        removeClippedSubviews={!beforeMode && Platform.OS === 'android'}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -288,11 +306,15 @@ export default function ExploreScreen() {
             colors={['#0266B3']}
           />
         }
-        renderItem={({ item }) => (
-          <View style={styles.cardWrap}>
-            <ItemCard item={item} />
-          </View>
-        )}
+        renderItem={
+          beforeMode
+            ? ({ item }) => (
+                <View style={styles.cardWrap}>
+                  <ItemCard item={item} />
+                </View>
+              )
+            : renderExploreItem
+        }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="folder-open-outline" size={48} color="#94A3B8" />

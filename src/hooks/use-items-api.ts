@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api/apiService';
 import { CampusItem, ItemStatus } from '@/types';
 
@@ -16,6 +16,7 @@ export function useItemsApi() {
   const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<any>(null);
+  const isMountedRef = useRef<boolean>(true);
 
   // 01. READ: Ambil daftar data dari server REST API
   const fetchData = useCallback(async (isRefresh = false) => {
@@ -29,19 +30,32 @@ export function useItemsApi() {
 
       // Request GET /api/items via fetch() async/await
       const data = await apiService.fetchItems();
-      setItems(data);
+      if (isMountedRef.current) {
+        setItems(data);
+      }
     } catch (err: any) {
       console.warn('[useItemsApi] Gagal mengambil data:', err.message || err);
-      setError(err);
+      if (isMountedRef.current) {
+        setError(err);
+      }
     } finally {
-      setLoading(false);
-      setIsRefreshing(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
-  // 01. Jalankan di dalam useEffect saat komponen dimuat
+  // 01. Jalankan di dalam useEffect saat komponen dimuat, guard unmount agar tidak setState setelah unmount
   useEffect(() => {
+    isMountedRef.current = true;
     fetchData();
+    return () => {
+      isMountedRef.current = false;
+      if (__DEV__) {
+        console.log('[cleanup] useItemsApi unmounted, guard fetch aktif');
+      }
+    };
   }, [fetchData]);
 
   // 06. RE-FETCH: Fungsi reload manual dan pull-to-refresh

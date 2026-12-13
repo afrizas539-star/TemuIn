@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import {
@@ -64,7 +64,10 @@ export default function StudentProfileScreen() {
 
       if (res.success) {
         setShowEditModal(false);
-        Alert.alert("Profil Diperbarui", "Perubahan profil mahasiswa berhasil disimpan.");
+        Alert.alert(
+          "Profil Diperbarui",
+          "Perubahan profil mahasiswa berhasil disimpan.",
+        );
       } else {
         setEditError(res.message || "Gagal memperbarui profil.");
       }
@@ -146,7 +149,9 @@ export default function StudentProfileScreen() {
               {user?.nim ? `NIM: ${user.nim}` : "Mahasiswa Terdaftar"}
               {user?.faculty ? ` • ${user.faculty}` : ""}
             </Text>
-            <Text style={[styles.civitasDesc, { color: palette.textSecondary }]}>
+            <Text
+              style={[styles.civitasDesc, { color: palette.textSecondary }]}
+            >
               {user?.email || "mahasiswa@kampus.ac.id"}
               {user?.phone ? ` • ${user.phone}` : ""}
             </Text>
@@ -154,7 +159,10 @@ export default function StudentProfileScreen() {
           <TouchableOpacity
             style={[
               styles.editProfileBtn,
-              { backgroundColor: palette.primaryLight, borderColor: palette.border },
+              {
+                backgroundColor: palette.primaryLight,
+                borderColor: palette.border,
+              },
             ]}
             onPress={handleOpenEdit}
             activeOpacity={0.75}
@@ -162,7 +170,9 @@ export default function StudentProfileScreen() {
             accessibilityLabel="Edit profil mahasiswa"
           >
             <Ionicons name="create-outline" size={16} color={palette.primary} />
-            <Text style={[styles.editProfileBtnText, { color: palette.primary }]}>
+            <Text
+              style={[styles.editProfileBtnText, { color: palette.primary }]}
+            >
               Edit
             </Text>
           </TouchableOpacity>
@@ -193,7 +203,9 @@ export default function StudentProfileScreen() {
               <Text style={[styles.sopStepTitle, { color: palette.text }]}>
                 Kehilangan Barang?
               </Text>
-              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.sopStepDesc, { color: palette.textSecondary }]}
+              >
                 Cari barang di katalog aplikasi. Jika terdaftar, buka detail dan
                 tekan tombol klaim. Jika belum terdaftar, datangi Pos Satpam
                 terdekat untuk membuat laporan fisik.
@@ -201,7 +213,12 @@ export default function StudentProfileScreen() {
             </View>
           </View>
 
-          <View style={[styles.sopDivider, { backgroundColor: palette.borderMuted }]} />
+          <View
+            style={[
+              styles.sopDivider,
+              { backgroundColor: palette.borderMuted },
+            ]}
+          />
 
           <View style={styles.sopStep}>
             <View style={[styles.sopNum, { backgroundColor: palette.primary }]}>
@@ -211,7 +228,9 @@ export default function StudentProfileScreen() {
               <Text style={[styles.sopStepTitle, { color: palette.text }]}>
                 Menemukan Barang?
               </Text>
-              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.sopStepDesc, { color: palette.textSecondary }]}
+              >
                 Serahkan langsung ke Pos Satpam atau Petugas TU Fakultas.
                 Petugas berwenang yang akan menginput data dan memfoto barang ke
                 sistem.
@@ -219,7 +238,12 @@ export default function StudentProfileScreen() {
             </View>
           </View>
 
-          <View style={[styles.sopDivider, { backgroundColor: palette.borderMuted }]} />
+          <View
+            style={[
+              styles.sopDivider,
+              { backgroundColor: palette.borderMuted },
+            ]}
+          />
 
           <View style={styles.sopStep}>
             <View style={[styles.sopNum, { backgroundColor: palette.primary }]}>
@@ -229,7 +253,9 @@ export default function StudentProfileScreen() {
               <Text style={[styles.sopStepTitle, { color: palette.text }]}>
                 Verifikasi & Pengambilan
               </Text>
-              <Text style={[styles.sopStepDesc, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.sopStepDesc, { color: palette.textSecondary }]}
+              >
                 Setelah klaim diverifikasi oleh petugas, datangi Pos Keamanan
                 Kampus dengan membawa KTM/KTP fisik asli untuk serah terima
                 barang.
@@ -254,13 +280,20 @@ export default function StudentProfileScreen() {
               <Text style={[styles.poskoName, { color: palette.text }]}>
                 Pos Satpam Gerbang Utama
               </Text>
-              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.poskoNote, { color: palette.textSecondary }]}
+              >
                 Layanan 24 Jam • Pusat Loker Barang Temuan
               </Text>
             </View>
           </View>
 
-          <View style={[styles.poskoDivider, { backgroundColor: palette.borderMuted }]} />
+          <View
+            style={[
+              styles.poskoDivider,
+              { backgroundColor: palette.borderMuted },
+            ]}
+          />
 
           <View style={styles.poskoItem}>
             <Ionicons name="book" size={18} color={palette.success} />
@@ -268,13 +301,20 @@ export default function StudentProfileScreen() {
               <Text style={[styles.poskoName, { color: palette.text }]}>
                 Meja Resepsionis Perpustakaan Pusat
               </Text>
-              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.poskoNote, { color: palette.textSecondary }]}
+              >
                 Senin - Jumat: 08.00 - 17.00 WIB
               </Text>
             </View>
           </View>
 
-          <View style={[styles.poskoDivider, { backgroundColor: palette.borderMuted }]} />
+          <View
+            style={[
+              styles.poskoDivider,
+              { backgroundColor: palette.borderMuted },
+            ]}
+          />
 
           <View style={styles.poskoItem}>
             <Ionicons name="business" size={18} color={palette.warning} />
@@ -282,7 +322,9 @@ export default function StudentProfileScreen() {
               <Text style={[styles.poskoName, { color: palette.text }]}>
                 Tata Usaha Gedung Kuliah Bersama (GKB)
               </Text>
-              <Text style={[styles.poskoNote, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.poskoNote, { color: palette.textSecondary }]}
+              >
                 Lantai 1 Ruang Informasi
               </Text>
             </View>
@@ -302,26 +344,38 @@ export default function StudentProfileScreen() {
           <View
             style={[
               styles.appInfoLogoWrap,
-              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+              {
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+              },
             ]}
           >
             <Image
-              source={require('@/assets/images/logo-temuin.png')}
+              source={require("@/assets/images/logo-temuin.png")}
               style={styles.appInfoLogo}
               resizeMode="contain"
             />
           </View>
           <View style={styles.appInfoDetails}>
-            <Text style={[styles.appInfoTitle, { color: palette.text }]}>TemuIn Mobile</Text>
-            <Text style={styles.appInfoTagline}>“Temukan • Laporkan • Bertemu”</Text>
-            <Text style={[styles.appInfoUniversity, { color: palette.primary }]}>
+            <Text style={[styles.appInfoTitle, { color: palette.text }]}>
+              TemuIn Mobile
+            </Text>
+            <Text style={styles.appInfoTagline}>
+              “Temukan • Laporkan • Bertemu”
+            </Text>
+            <Text
+              style={[styles.appInfoUniversity, { color: palette.primary }]}
+            >
               Universitas Muhammadiyah Malang
             </Text>
             <View style={styles.appInfoBadgeRow}>
               <View
                 style={[
                   styles.versionBadge,
-                  { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                  {
+                    backgroundColor: palette.primaryLight,
+                    borderColor: palette.border,
+                  },
                 ]}
               >
                 <Text style={[styles.versionText, { color: palette.primary }]}>
@@ -331,10 +385,17 @@ export default function StudentProfileScreen() {
               <View
                 style={[
                   styles.verifiedBadge,
-                  { backgroundColor: palette.successLight, borderColor: palette.success },
+                  {
+                    backgroundColor: palette.successLight,
+                    borderColor: palette.success,
+                  },
                 ]}
               >
-                <Ionicons name="checkmark-circle" size={12} color={palette.success} />
+                <Ionicons
+                  name="checkmark-circle"
+                  size={12}
+                  color={palette.success}
+                />
                 <Text style={[styles.verifiedText, { color: palette.success }]}>
                   Terverifikasi
                 </Text>
@@ -349,12 +410,56 @@ export default function StudentProfileScreen() {
         </Text>
         <NotificationStatusCard />
 
+        {/* Pintasan Uji Document Picker */}
+        <Text style={[styles.sectionHeading, { color: palette.text }]}>
+          Modifikasi Mode
+        </Text>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={[
+            styles.documentAccessCard,
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+            },
+          ]}
+          onPress={() => router.push("/demo" as Href)}
+          accessibilityRole="button"
+          accessibilityLabel="Buka halaman uji document picker"
+        >
+          <View
+            style={[
+              styles.documentAccessIcon,
+              { backgroundColor: palette.primaryLight },
+            ]}
+          >
+            <Ionicons
+              name="document-text-outline"
+              size={22}
+              color={palette.primary}
+            />
+          </View>
+          <View style={styles.documentAccessTextWrap}>
+            <Text style={[styles.documentAccessTitle, { color: palette.text }]}>
+              Uji Document Picker
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={palette.textSecondary}
+          />
+        </TouchableOpacity>
+
         {/* Logout Button */}
         <TouchableOpacity
           activeOpacity={0.8}
           style={[
             styles.logoutBtn,
-            { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+            {
+              backgroundColor: palette.dangerLight,
+              borderColor: palette.danger,
+            },
           ]}
           onPress={handleLogout}
         >
@@ -393,7 +498,11 @@ export default function StudentProfileScreen() {
                 hitSlop={8}
                 disabled={isSavingProfile}
               >
-                <Ionicons name="close" size={20} color={palette.textSecondary} />
+                <Ionicons
+                  name="close"
+                  size={20}
+                  color={palette.textSecondary}
+                />
               </TouchableOpacity>
             </View>
 
@@ -401,17 +510,24 @@ export default function StudentProfileScreen() {
               <View
                 style={[
                   styles.modalErrorBox,
-                  { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+                  {
+                    backgroundColor: palette.dangerLight,
+                    borderColor: palette.danger,
+                  },
                 ]}
               >
-                <Text style={[styles.modalErrorText, { color: palette.danger }]}>
+                <Text
+                  style={[styles.modalErrorText, { color: palette.danger }]}
+                >
                   {editError}
                 </Text>
               </View>
             ) : null}
 
             <View style={styles.modalField}>
-              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.modalLabel, { color: palette.textSecondary }]}
+              >
                 Nama Lengkap
               </Text>
               <TextInput
@@ -431,7 +547,9 @@ export default function StudentProfileScreen() {
             </View>
 
             <View style={styles.modalField}>
-              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.modalLabel, { color: palette.textSecondary }]}
+              >
                 Fakultas / Prodi
               </Text>
               <TextInput
@@ -451,7 +569,9 @@ export default function StudentProfileScreen() {
             </View>
 
             <View style={styles.modalField}>
-              <Text style={[styles.modalLabel, { color: palette.textSecondary }]}>
+              <Text
+                style={[styles.modalLabel, { color: palette.textSecondary }]}
+              >
                 Nomor WhatsApp / HP
               </Text>
               <TextInput
@@ -475,12 +595,20 @@ export default function StudentProfileScreen() {
               <TouchableOpacity
                 style={[
                   styles.modalCancelBtn,
-                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                  },
                 ]}
                 onPress={() => setShowEditModal(false)}
                 disabled={isSavingProfile}
               >
-                <Text style={[styles.modalCancelText, { color: palette.textSecondary }]}>
+                <Text
+                  style={[
+                    styles.modalCancelText,
+                    { color: palette.textSecondary },
+                  ]}
+                >
                   Batal
                 </Text>
               </TouchableOpacity>
@@ -709,6 +837,34 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
     marginBottom: 8,
+  },
+  documentAccessCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 14,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    marginBottom: 20,
+  },
+  documentAccessIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  documentAccessTextWrap: {
+    flex: 1,
+  },
+  documentAccessTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  documentAccessDesc: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 3,
   },
   appInfoLogoWrap: {
     width: 68,
