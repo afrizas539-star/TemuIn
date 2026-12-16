@@ -18,7 +18,7 @@ import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { ItemCard } from '@/components/ItemCard';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
-import { AppRadius, Colors, Typography } from '@/constants/theme';
+import { AppRadius, Colors, getHeaderTopPadding, Typography } from '@/constants/theme';
 import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useCampusData } from '@/context/CampusDataContext';
 
@@ -42,7 +42,7 @@ export default function ExploreScreen() {
     if (!isLoadingAuth && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, isLoadingAuth]);
+  }, [isAuthenticated, isLoadingAuth, router]);
 
   const [search, setSearch] = useState('');
   const [selectedFaculty] = useState('Semua Fakultas');
@@ -121,7 +121,7 @@ export default function ExploreScreen() {
           {
             backgroundColor: palette.surface,
             borderBottomColor: palette.border,
-            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
+            paddingTop: getHeaderTopPadding(insets.top),
           },
         ]}
       >
@@ -303,7 +303,8 @@ export default function ExploreScreen() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={handleRefresh}
-            colors={['#0266B3']}
+            colors={[palette.primary]}
+            tintColor={palette.primary}
           />
         }
         renderItem={
@@ -317,9 +318,11 @@ export default function ExploreScreen() {
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Ionicons name="folder-open-outline" size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Laporan tidak ditemukan</Text>
-            <Text style={styles.emptySubtitle}>
+            <Ionicons name="folder-open-outline" size={44} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>
+              Laporan tidak ditemukan
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: palette.textSecondary }]}>
               Tidak ada data yang cocok dengan kriteria pencarian Anda.
             </Text>
           </View>

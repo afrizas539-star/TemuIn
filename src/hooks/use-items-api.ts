@@ -49,8 +49,11 @@ export function useItemsApi() {
   // 01. Jalankan di dalam useEffect saat komponen dimuat, guard unmount agar tidak setState setelah unmount
   useEffect(() => {
     isMountedRef.current = true;
-    fetchData();
+    const initTimer = setTimeout(() => {
+      fetchData();
+    }, 0);
     return () => {
+      clearTimeout(initTimer);
       isMountedRef.current = false;
       if (__DEV__) {
         console.log('[cleanup] useItemsApi unmounted, guard fetch aktif');

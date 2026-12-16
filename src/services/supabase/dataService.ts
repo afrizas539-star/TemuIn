@@ -1,7 +1,9 @@
 import { RealtimeChannel } from '@supabase/supabase-js';
 
+import { normalizeCampusLocation } from '@/constants/campusBoundary';
 import { supabase } from '@/lib/supabase';
 import { CampusItem, ClaimRequest, ClaimStatus, ItemStatus, ItemType } from '@/types';
+import { toIsoTimestamp } from '@/utils/dateFormat';
 
 /**
  * Pemetaan Data: Supabase (snake_case) <--> Aplikasi TemuIn (camelCase)
@@ -17,7 +19,7 @@ export function rowToItem(row: any): CampusItem {
     statusColor: row.status_color || '#64748B',
     date: row.date,
     location: row.location,
-    locationDetail: row.location_detail || undefined,
+    locationDetail: normalizeCampusLocation(row.location_detail),
     faculty: row.faculty || 'Umum',
     description: row.description || '',
     reward: row.reward || null,
@@ -44,7 +46,12 @@ export function itemToRow(item: Partial<CampusItem>): Record<string, any> {
   if (item.statusColor !== undefined) row.status_color = item.statusColor;
   if (item.date !== undefined) row.date = item.date;
   if (item.location !== undefined) row.location = item.location;
-  if (item.locationDetail !== undefined) row.location_detail = item.locationDetail;
+  if (item.locationDetail !== undefined) {
+    const normalizedLocation = normalizeCampusLocation(item.locationDetail);
+    if (normalizedLocation) {
+      row.location_detail = normalizedLocation;
+    }
+  }
   if (item.faculty !== undefined) row.faculty = item.faculty;
   if (item.description !== undefined) row.description = item.description;
   if (item.reward !== undefined) row.reward = item.reward;
@@ -98,7 +105,7 @@ export function claimToRow(claim: Partial<ClaimRequest>): Record<string, any> {
   if (claim.idCardImage !== undefined) row.id_card_image = claim.idCardImage;
   if (claim.status !== undefined) row.status = claim.status;
   if (claim.adminNotes !== undefined) row.admin_notes = claim.adminNotes;
-  if (claim.verifiedAt !== undefined) row.verified_at = claim.verifiedAt;
+  if (claim.verifiedAt !== undefined) row.verified_at = toIsoTimestamp(claim.verifiedAt);
   if (claim.verifiedBy !== undefined) row.verified_by = claim.verifiedBy;
   return row;
 }

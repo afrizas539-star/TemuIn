@@ -17,11 +17,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
+import { AppRadius, getHeaderTopPadding, MaxContentWidth, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/hooks/use-theme';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const { signUp, isSubmitting } = useAuth();
 
   const [name, setName] = useState('');
@@ -79,7 +84,6 @@ export default function RegisterScreen() {
     try {
       const res = await signUp(trimmedEmail, password, trimmedName, trimmedNim, phone, faculty);
       if (res.success) {
-        // Pendaftaran berhasil, route protection guard atau session akan mengarahkan
         router.replace('/home');
       } else {
         setApiError(res.message || 'Pendaftaran gagal. Silakan coba kembali.');
@@ -92,186 +96,249 @@ export default function RegisterScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + 20, 40),
-            paddingBottom: Math.max(insets.bottom + 20, 32),
+            paddingTop: getHeaderTopPadding(insets.top, 14),
+            paddingBottom: Math.max(insets.bottom + 24, 36),
           },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Header Branding */}
-        <View style={styles.brandContainer}>
-          <Image
-            source={require('../../assets/images/logo-temuin.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-          <Text style={styles.brandTitle}>Daftar Akun Mahasiswa</Text>
-          <Text style={styles.brandSubtitle}>
-            Gunakan email @webmail.umm.ac.id untuk mengakses layanan TemuIn
-          </Text>
-        </View>
-
-        {/* Form Container */}
-        <View style={styles.formCard}>
-          <ApiErrorMessage error={apiError} onDismiss={() => setApiError(null)} />
-
-          {/* Nama Lengkap */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Nama Lengkap</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="person-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Contoh: Muhammad Farhan"
-                placeholderTextColor="#94A3B8"
-                value={name}
-                onChangeText={setName}
-                autoCapitalize="words"
-                editable={!isSubmitting}
-              />
+        <View style={styles.innerWrap}>
+          {/* Header */}
+          <View style={styles.brandContainer}>
+            <TouchableOpacity
+              onPress={() => router.replace('/login')}
+              style={[
+                styles.backBtn,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="arrow-back" size={18} color={palette.text} />
+            </TouchableOpacity>
+            <Image
+              source={require('../../assets/images/logo-temuin.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.brandTitle, { color: palette.text }]}>
+                Daftar Akun Mahasiswa
+              </Text>
+              <Text style={[styles.brandSubtitle, { color: palette.textSecondary }]}>
+                Gunakan email @webmail.umm.ac.id
+              </Text>
             </View>
           </View>
 
-          {/* NIM */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>NIM (Nomor Induk Mahasiswa)</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="card-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Contoh: 202210370311001"
-                placeholderTextColor="#94A3B8"
-                value={nim}
-                onChangeText={setNim}
-                keyboardType="number-pad"
-                editable={!isSubmitting}
-              />
-            </View>
-          </View>
+          {/* Form Container */}
+          <View
+            style={[
+              styles.formCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <ApiErrorMessage error={apiError} onDismiss={() => setApiError(null)} />
 
-          {/* Email Mahasiswa */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Email Mahasiswa (@webmail.umm.ac.id)</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="mail-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="202210370311xxx@webmail.umm.ac.id"
-                placeholderTextColor="#94A3B8"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                editable={!isSubmitting}
-              />
-            </View>
-          </View>
-
-          {/* Fakultas */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Fakultas / Jurusan (Opsional)</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="school-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Teknik Informatika"
-                placeholderTextColor="#94A3B8"
-                value={faculty}
-                onChangeText={setFaculty}
-                editable={!isSubmitting}
-              />
-            </View>
-          </View>
-
-          {/* Nomor HP */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Nomor WhatsApp / HP (Opsional)</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="call-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="08123456789"
-                placeholderTextColor="#94A3B8"
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                editable={!isSubmitting}
-              />
-            </View>
-          </View>
-
-          {/* Kata Sandi */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Kata Sandi</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="lock-closed-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Minimal 6 karakter"
-                placeholderTextColor="#94A3B8"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-                editable={!isSubmitting}
-              />
-              <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
-                style={styles.eyeButton}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Nama Lengkap</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
               >
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color="#64748B"
+                <Ionicons name="person-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Contoh: Muhammad Farhan"
+                  placeholderTextColor={palette.textMuted}
+                  value={name}
+                  onChangeText={setName}
+                  autoCapitalize="words"
+                  editable={!isSubmitting}
                 />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>NIM</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="card-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Contoh: 202210370311001"
+                  placeholderTextColor={palette.textMuted}
+                  value={nim}
+                  onChangeText={setNim}
+                  keyboardType="number-pad"
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                Email Mahasiswa (@webmail.umm.ac.id)
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="mail-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="202210370311xxx@webmail.umm.ac.id"
+                  placeholderTextColor={palette.textMuted}
+                  value={email}
+                  onChangeText={setEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                Fakultas / Prodi (Opsional)
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="school-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Teknik Informatika"
+                  placeholderTextColor={palette.textMuted}
+                  value={faculty}
+                  onChangeText={setFaculty}
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                Nomor WhatsApp / HP (Opsional)
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="call-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="08123456789"
+                  placeholderTextColor={palette.textMuted}
+                  value={phone}
+                  onChangeText={setPhone}
+                  keyboardType="phone-pad"
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Kata Sandi</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="lock-closed-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Minimal 6 karakter"
+                  placeholderTextColor={palette.textMuted}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  editable={!isSubmitting}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeButton}
+                >
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={palette.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Ulangi Kata Sandi</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="shield-checkmark-outline" size={18} color={palette.textSecondary} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Masukkan kembali kata sandi"
+                  placeholderTextColor={palette.textMuted}
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  secureTextEntry={!showPassword}
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.submitButton,
+                { backgroundColor: palette.primary },
+                isSubmitting && styles.submitButtonDisabled,
+              ]}
+              onPress={handleRegister}
+              disabled={isSubmitting}
+              activeOpacity={0.8}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color={palette.onPrimary} size="small" />
+              ) : (
+                <Text style={[styles.submitButtonText, { color: palette.onPrimary }]}>
+                  Daftar Sekarang
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.footerLinkRow}>
+              <Text style={[styles.footerText, { color: palette.textSecondary }]}>
+                Sudah memiliki akun?{' '}
+              </Text>
+              <TouchableOpacity onPress={() => router.replace('/login')} disabled={isSubmitting}>
+                <Text style={[styles.loginLinkText, { color: palette.primary }]}>
+                  Masuk di sini
+                </Text>
               </TouchableOpacity>
             </View>
-          </View>
-
-          {/* Konfirmasi Kata Sandi */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Ulangi Kata Sandi</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="shield-checkmark-outline" size={20} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Masukkan kembali kata sandi"
-                placeholderTextColor="#94A3B8"
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry={!showPassword}
-                editable={!isSubmitting}
-              />
-            </View>
-          </View>
-
-          {/* Tombol Daftar */}
-          <TouchableOpacity
-            style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
-            onPress={handleRegister}
-            disabled={isSubmitting}
-            activeOpacity={0.8}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.submitButtonText}>Daftar Sekarang</Text>
-            )}
-          </TouchableOpacity>
-
-          {/* Tautan ke Login */}
-          <View style={styles.footerLinkRow}>
-            <Text style={styles.footerText}>Sudah memiliki akun? </Text>
-            <TouchableOpacity onPress={() => router.replace('/login')} disabled={isSubmitting}>
-              <Text style={styles.loginLinkText}>Masuk di sini</Text>
-            </TouchableOpacity>
           </View>
         </View>
       </ScrollView>
@@ -282,64 +349,61 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: Spacing.three,
     alignItems: 'center',
+  },
+  innerWrap: {
+    width: '100%',
+    maxWidth: Math.min(MaxContentWidth, 480),
   },
   brandContainer: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
+    gap: 12,
+    marginBottom: Spacing.three,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   logo: {
-    width: 90,
-    height: 90,
-    marginBottom: 12,
+    width: 44,
+    height: 44,
   },
   brandTitle: {
-    fontSize: 22,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
     fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 6,
   },
   brandSubtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    lineHeight: 18,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   formCard: {
     width: '100%',
-    maxWidth: 440,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three + 4,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
   },
   inputGroup: {
-    marginBottom: 16,
+    marginBottom: Spacing.three,
   },
   inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
     marginBottom: 6,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 12,
   },
   inputIcon: {
@@ -348,27 +412,24 @@ const styles = StyleSheet.create({
   textInput: {
     flex: 1,
     height: 46,
-    fontSize: 14,
-    color: '#0F172A',
+    fontSize: Typography.size.body,
   },
   eyeButton: {
     padding: 6,
   },
   submitButton: {
-    backgroundColor: '#800000', // Warna UMM maroon
     height: 48,
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
-    marginBottom: 16,
+    marginTop: 6,
+    marginBottom: Spacing.three,
   },
   submitButtonDisabled: {
     opacity: 0.6,
   },
   submitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
   },
   footerLinkRow: {
@@ -377,12 +438,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   footerText: {
-    fontSize: 13,
-    color: '#64748B',
+    fontSize: Typography.size.body,
   },
   loginLinkText: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#800000',
   },
 });

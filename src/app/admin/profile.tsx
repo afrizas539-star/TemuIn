@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Image,
@@ -13,20 +13,28 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-} from "react-native";
+} from 'react-native';
 
-import { AdminBottomNav } from "@/components/AdminBottomNav";
-import { AdminHeader } from "@/components/AdminHeader";
-import { ImagePickerButton } from "@/components/ImagePickerButton";
-import { NotificationStatusCard } from "@/components/NotificationStatusCard";
-import { PreferencesCard } from "@/components/PreferencesCard";
-import { Colors } from "@/constants/theme";
-import { useAppPreferences } from "@/context/AppPreferencesContext";
-import { useAuth } from "@/context/AuthContext";
+import { AdminShell } from '@/components/AdminShell';
+import { ApiErrorMessage } from '@/components/ApiErrorMessage';
+import { PreferencesCard } from '@/components/PreferencesCard';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
+import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  deletePhotoFromStorage,
+  isSupabaseStorageUrl,
+} from '@/services/supabase/storageService';
+import { pickAndUploadProfilePhoto } from '@/utils/profilePhoto';
 
 export default function AdminProfileScreen() {
   const router = useRouter();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const {
+    user,
     adminProfile,
     updateProfile,
     logout,
@@ -34,83 +42,130 @@ export default function AdminProfileScreen() {
     role,
     isLoadingAuth,
   } = useAuth();
-  const { resolvedTheme } = useAppPreferences();
-  const palette = Colors[resolvedTheme];
 
   useEffect(() => {
-    if (!isLoadingAuth) {
-      if (!isAdminAuthenticated) {
-        if (role === 'student') {
-          Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses halaman profil petugas.');
-          router.replace('/home');
-        } else {
-          router.replace('/login');
-        }
+    if (!isLoadingAuth && !isAdminAuthenticated) {
+      if (role === 'student') {
+        Alert.alert(
+          'Akses Ditolak',
+          'Mahasiswa tidak memiliki izin mengakses halaman profil petugas.'
+        );
+        router.replace('/home');
+      } else {
+        router.replace('/login');
       }
     }
-  }, [isAdminAuthenticated, role, isLoadingAuth]);
+  }, [isAdminAuthenticated, role, isLoadingAuth, router]);
 
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(adminProfile.name);
-  const [email, setEmail] = useState(adminProfile.email);
   const [phone, setPhone] = useState(adminProfile.phone);
-  const [password, setPassword] = useState(adminProfile.password || "");
-  const [avatarUri, setAvatarUri] = useState(adminProfile.avatarUri || "");
-  const [officeLocation, setOfficeLocation] = useState(
-    adminProfile.officeLocation,
-  );
-  const [showPassword, setShowPassword] = useState(false);
+  const [avatarUri, setAvatarUri] = useState(adminProfile.avatarUri || '');
+  const [officeLocation, setOfficeLocation] = useState(adminProfile.officeLocation);
+  const [validationError, setValidationError] = useState('');
+  const [saveError, setSaveError] = useState<unknown>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
-  useEffect(() => {
+  const startEditing = () => {
     setName(adminProfile.name);
-    setEmail(adminProfile.email);
     setPhone(adminProfile.phone);
-    setPassword(adminProfile.password || "");
-    setAvatarUri(adminProfile.avatarUri || "");
+    setAvatarUri(adminProfile.avatarUri || '');
     setOfficeLocation(adminProfile.officeLocation);
-  }, [adminProfile]);
+    setValidationError('');
+    setSaveError(null);
+    setIsEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setIsEditing(false);
+    setValidationError('');
+    setSaveError(null);
+  };
+
+  const handlePickAvatar = async (saveImmediately: boolean) => {
+    setIsUploadingAvatar(true);
+    setSaveError(null);
+    try {
+      const currentAvatar = saveImmediately ? adminProfile.avatarUri : avatarUri;
+      const pickResult = await pickAndUploadProfilePhoto(user?.id, currentAvatar);
+
+      if (pickResult.status === 'denied') {
+        Alert.alert('Izin Galeri Diperlukan', pickResult.message);
+        return;
+      }
+      if (pickResult.status === 'canceled') {
+        return;
+      }
+      if (pickResult.status === 'error') {
+        setSaveError(new Error(pickResult.message));
+        return;
+      }
+
+      setAvatarUri(pickResult.url);
+      if (saveImmediately) {
+        const res = await updateProfile({ avatarUri: pickResult.url });
+        if (res.success) {
+          Alert.alert('Foto Diperbarui', 'Foto profil petugas berhasil disimpan.');
+        } else {
+          setSaveError(new Error(res.message || 'Gagal menyimpan foto profil petugas.'));
+        }
+      }
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = () => {
+    const oldAvatar = avatarUri;
+    setAvatarUri('');
+    if (
+      oldAvatar &&
+      oldAvatar !== adminProfile.avatarUri &&
+      isSupabaseStorageUrl(oldAvatar)
+    ) {
+      deletePhotoFromStorage(oldAvatar).catch(() => {});
+    }
+  };
 
   const handleSaveProfile = async () => {
+    setValidationError('');
+    setSaveError(null);
+
     if (!name.trim()) {
-      Alert.alert("Validasi", "Nama petugas tidak boleh kosong.");
-      return;
-    }
-    if (!email.trim() || !email.includes("@")) {
-      Alert.alert("Validasi", "Akun Gmail tidak valid.");
+      setValidationError('Nama petugas tidak boleh kosong.');
       return;
     }
     if (!phone.trim()) {
-      Alert.alert("Validasi", "Nomor HP tidak boleh kosong.");
-      return;
-    }
-    if (password && password.length < 6) {
-      Alert.alert("Validasi", "Password minimal 6 karakter.");
+      setValidationError('Nomor HP / WhatsApp tidak boleh kosong.');
       return;
     }
 
     try {
       setIsSaving(true);
+      const previousAvatar = adminProfile.avatarUri;
       const res = await updateProfile({
         name: name.trim(),
-        email: email.trim().toLowerCase(),
         phone: phone.trim(),
-        password: password || adminProfile.password,
         avatarUri,
         officeLocation: officeLocation.trim(),
       });
 
       if (res.success) {
-        Alert.alert(
-          "Berhasil",
-          "Profil petugas dan akun login berhasil disimpan!",
-        );
+        if (
+          previousAvatar &&
+          previousAvatar !== avatarUri &&
+          isSupabaseStorageUrl(previousAvatar)
+        ) {
+          deletePhotoFromStorage(previousAvatar).catch(() => {});
+        }
+        Alert.alert('Tersimpan', 'Profil petugas berhasil diperbarui.');
         setIsEditing(false);
       } else {
-        Alert.alert("Gagal", res.message || "Gagal menyimpan profil.");
+        setSaveError(new Error(res.message || 'Gagal menyimpan profil petugas.'));
       }
-    } catch (e) {
-      Alert.alert("Error", "Terjadi kesalahan saat menyimpan.");
+    } catch (err) {
+      setSaveError(err);
     } finally {
       setIsSaving(false);
     }
@@ -118,583 +173,655 @@ export default function AdminProfileScreen() {
 
   const handleLogout = () => {
     Alert.alert(
-      "Konfirmasi Logout",
-      "Apakah Anda yakin ingin keluar dari akun Admin?",
+      'Konfirmasi Keluar',
+      'Apakah Anda yakin ingin keluar dari akun Admin?',
       [
-        { text: "Batal", style: "cancel" },
+        { text: 'Batal', style: 'cancel' },
         {
-          text: "Keluar",
-          style: "destructive",
+          text: 'Keluar',
+          style: 'destructive',
           onPress: async () => {
             await logout();
-            router.replace("/login");
+            router.replace('/login');
           },
         },
-      ],
+      ]
     );
   };
 
   if (isLoadingAuth || !isAdminAuthenticated) {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
+  const displayAvatar = isEditing ? avatarUri : adminProfile.avatarUri;
+
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.container, { backgroundColor: palette.background }]}
+    <AdminShell
+      activeTab="profile"
+      title="Profil Petugas"
+      subtitle="Identitas petugas dan preferensi tampilan"
     >
-      <StatusBar style="light" />
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      <AdminHeader
-        title="Profil Petugas"
-        subtitle="Kelola identitas dan akun akses sistem"
-      />
-
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
       >
-        {/* Profile Card Header */}
-        <View style={styles.profileCardHeader}>
-          <View style={styles.avatarWrap}>
-            {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarPlaceholder}>
-                <Ionicons name="person" size={36} color="#818CF8" />
-              </View>
-            )}
-            <View style={styles.roleBadge}>
-              <Ionicons name="shield" size={10} color="#FFFFFF" />
-              <Text style={styles.roleBadgeText}>ADMIN</Text>
-            </View>
-          </View>
-
-          <Text style={styles.profileName}>{adminProfile.name}</Text>
-          <Text style={styles.profileEmail}>{adminProfile.email}</Text>
-          <Text style={styles.profileRole}>{adminProfile.role}</Text>
-        </View>
-
-        {/* Edit or Display Form */}
-        <View style={styles.formContainer}>
-          <View style={styles.formHeaderRow}>
-            <Text style={styles.formHeaderTitle}>
-              {isEditing
-                ? "Ubah Informasi Petugas"
-                : "Detail Informasi Petugas"}
-            </Text>
-            {!isEditing ? (
-              <TouchableOpacity
-                style={styles.editToggleBtn}
-                onPress={() => setIsEditing(true)}
-              >
-                <Ionicons name="create-outline" size={15} color="#4F46E5" />
-                <Text style={styles.editToggleText}>Edit Profil</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={styles.cancelToggleBtn}
-                onPress={() => {
-                  setIsEditing(false);
-                  setName(adminProfile.name);
-                  setEmail(adminProfile.email);
-                  setPhone(adminProfile.phone);
-                  setPassword(adminProfile.password || "");
-                }}
-              >
-                <Text style={styles.cancelToggleText}>Batal</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {isEditing && (
-            <View style={styles.avatarPickerSection}>
-              <Text style={styles.fieldLabel}>Foto Profil Petugas</Text>
-              <ImagePickerButton
-                imageUri={avatarUri}
-                onImageSelected={(uri) => setAvatarUri(uri)}
-                onImageRemoved={() => setAvatarUri("")}
-                title="Ganti Foto Profil"
-                subtitle="Pilih foto formal dari galeri HP Anda"
-                aspect={[1, 1]}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Ringkasan Identitas Petugas */}
+          <View
+            style={[
+              styles.profileSummaryCard,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <View style={styles.summaryRow}>
+              <ProfileAvatar
+                uri={displayAvatar}
+                name={adminProfile.name}
+                size={68}
+                editable
+                isUploading={isUploadingAvatar}
+                onPress={() => handlePickAvatar(!isEditing)}
+                accessibilityLabel="Ubah foto profil petugas"
               />
-            </View>
-          )}
 
-          {/* 1. Nama Petugas */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Nama Lengkap & Gelar</Text>
-            {isEditing ? (
-              <TextInput
-                style={styles.textInput}
-                value={name}
-                onChangeText={setName}
-                placeholder="Nama Petugas"
-                placeholderTextColor="#2a4e81"
-              />
-            ) : (
-              <View style={styles.readOnlyBox}>
-                <Ionicons name="person-outline" size={16} color="#64748B" />
-                <Text style={styles.readOnlyText}>{adminProfile.name}</Text>
-              </View>
-            )}
-          </View>
-
-          {/* 2. Akun Gmail */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Akun Gmail (Akun Login)</Text>
-            {isEditing ? (
-              <TextInput
-                style={styles.textInput}
-                value={email}
-                onChangeText={setEmail}
-                placeholder="petugas@gmail.com"
-                placeholderTextColor="#3a5f93"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-            ) : (
-              <View style={styles.readOnlyBox}>
-                <Ionicons name="mail-outline" size={16} color="#64748B" />
-                <Text style={styles.readOnlyText}>{adminProfile.email}</Text>
-              </View>
-            )}
-          </View>
-
-          {/* 3. Nomor HP */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Nomor WhatsApp / HP</Text>
-            {isEditing ? (
-              <TextInput
-                style={styles.textInput}
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="0812xxxxxxxx"
-                placeholderTextColor="#94A3B8"
-                keyboardType="phone-pad"
-              />
-            ) : (
-              <View style={styles.readOnlyBox}>
-                <Ionicons name="call-outline" size={16} color="#64748B" />
-                <Text style={styles.readOnlyText}>{adminProfile.phone}</Text>
-              </View>
-            )}
-          </View>
-
-          {/* 4. Password */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Password Akun</Text>
-            {isEditing ? (
-              <View style={styles.passwordWrapper}>
-                <TextInput
-                  style={[styles.textInput, { flex: 1, borderWidth: 0 }]}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Ganti password (min. 6 karakter)"
-                  placeholderTextColor="#94A3B8"
-                  secureTextEntry={!showPassword}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPassword(!showPassword)}
-                  style={{ padding: 10 }}
-                >
-                  <Ionicons
-                    name={showPassword ? "eye-off-outline" : "eye-outline"}
-                    size={18}
-                    color="#64748B"
-                  />
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.readOnlyBox}>
-                <Ionicons name="key-outline" size={16} color="#64748B" />
-                <Text style={styles.readOnlyText}>••••••••••••</Text>
-              </View>
-            )}
-          </View>
-
-          {/* 5. Lokasi Posko */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Posko Penempatan</Text>
-            {isEditing ? (
-              <TextInput
-                style={styles.textInput}
-                value={officeLocation}
-                onChangeText={setOfficeLocation}
-                placeholder="Posko Penempatan"
-                placeholderTextColor="#94A3B8"
-              />
-            ) : (
-              <View style={styles.readOnlyBox}>
-                <Ionicons name="location-outline" size={16} color="#64748B" />
-                <Text style={styles.readOnlyText}>
-                  {adminProfile.officeLocation}
+              <View style={styles.summaryInfo}>
+                <View style={styles.nameBadgeRow}>
+                  <Text style={[styles.profileName, { color: palette.text }]} numberOfLines={1}>
+                    {adminProfile.name}
+                  </Text>
+                  <View
+                    style={[
+                      styles.roleBadge,
+                      {
+                        backgroundColor: palette.primaryLight,
+                        borderColor: palette.primary,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.roleBadgeText, { color: palette.primary }]}>
+                      ADMIN
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.profileEmail, { color: palette.textSecondary }]}>
+                  {adminProfile.email}
+                </Text>
+                <Text style={[styles.profileRole, { color: palette.textMuted }]}>
+                  {adminProfile.role} • {adminProfile.officeLocation || 'Posko Kampus III UMM'}
                 </Text>
               </View>
+            </View>
+          </View>
+
+          {/* Form Informasi Petugas */}
+          <View
+            style={[
+              styles.formCard,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <View style={styles.formHeaderRow}>
+              <Text style={[styles.formHeaderTitle, { color: palette.text }]}>
+                {isEditing ? 'Ubah Informasi Petugas' : 'Informasi Petugas'}
+              </Text>
+              {!isEditing ? (
+                <TouchableOpacity
+                  style={[
+                    styles.editToggleBtn,
+                    {
+                      backgroundColor: palette.primaryLight,
+                      borderColor: palette.primary,
+                    },
+                  ]}
+                  onPress={startEditing}
+                >
+                  <Ionicons name="create-outline" size={15} color={palette.primary} />
+                  <Text style={[styles.editToggleText, { color: palette.primary }]}>
+                    Edit Profil
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={[
+                    styles.cancelToggleBtn,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                  onPress={cancelEditing}
+                >
+                  <Text style={[styles.cancelToggleText, { color: palette.textSecondary }]}>
+                    Batal
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <ApiErrorMessage
+              error={saveError}
+              onRetry={handleSaveProfile}
+              onDismiss={() => setSaveError(null)}
+            />
+
+            {validationError ? (
+              <View
+                style={[
+                  styles.validationBox,
+                  {
+                    backgroundColor: palette.dangerLight,
+                    borderColor: palette.danger,
+                  },
+                ]}
+              >
+                <Ionicons name="alert-circle-outline" size={16} color={palette.danger} />
+                <Text style={[styles.validationText, { color: palette.danger }]}>
+                  {validationError}
+                </Text>
+              </View>
+            ) : null}
+
+            {isEditing && (
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: palette.text }]}>
+                  Foto Profil Petugas
+                </Text>
+                <View style={styles.avatarEditRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.avatarActionBtn,
+                      {
+                        backgroundColor: palette.primaryLight,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                    onPress={() => handlePickAvatar(false)}
+                    disabled={isUploadingAvatar || isSaving}
+                  >
+                    <Ionicons name="images-outline" size={16} color={palette.primary} />
+                    <Text style={[styles.avatarActionText, { color: palette.primary }]}>
+                      {isUploadingAvatar ? 'Mengunggah...' : 'Pilih dari Galeri'}
+                    </Text>
+                  </TouchableOpacity>
+                  {avatarUri ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.avatarActionBtn,
+                        {
+                          backgroundColor: palette.dangerLight,
+                          borderColor: palette.danger,
+                        },
+                      ]}
+                      onPress={handleRemoveAvatar}
+                      disabled={isUploadingAvatar || isSaving}
+                    >
+                      <Text style={[styles.avatarActionText, { color: palette.danger }]}>
+                        Hapus Foto
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+            )}
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: palette.text }]}>
+                Nama Lengkap
+              </Text>
+              {isEditing ? (
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    },
+                  ]}
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Nama Petugas"
+                  placeholderTextColor={palette.textMuted}
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.readOnlyBox,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.borderMuted,
+                    },
+                  ]}
+                >
+                  <Ionicons name="person-outline" size={16} color={palette.textSecondary} />
+                  <Text style={[styles.readOnlyText, { color: palette.text }]}>
+                    {adminProfile.name}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: palette.text }]}>
+                Email Akun
+              </Text>
+              <View
+                style={[
+                  styles.readOnlyBox,
+                  {
+                    backgroundColor: palette.background,
+                    borderColor: palette.borderMuted,
+                  },
+                ]}
+              >
+                <Ionicons name="mail-outline" size={16} color={palette.textSecondary} />
+                <Text style={[styles.readOnlyText, { color: palette.text }]}>
+                  {adminProfile.email}
+                </Text>
+              </View>
+              {isEditing && (
+                <Text style={[styles.fieldNote, { color: palette.textMuted }]}>
+                  Email akun dikelola melalui autentikasi sistem.
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: palette.text }]}>
+                Nomor WhatsApp / HP
+              </Text>
+              {isEditing ? (
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    },
+                  ]}
+                  value={phone}
+                  onChangeText={setPhone}
+                  placeholder="0812xxxxxxxx"
+                  placeholderTextColor={palette.textMuted}
+                  keyboardType="phone-pad"
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.readOnlyBox,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.borderMuted,
+                    },
+                  ]}
+                >
+                  <Ionicons name="call-outline" size={16} color={palette.textSecondary} />
+                  <Text style={[styles.readOnlyText, { color: palette.text }]}>
+                    {adminProfile.phone || '-'}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View style={[styles.fieldGroup, !isEditing && { marginBottom: 0 }]}>
+              <Text style={[styles.fieldLabel, { color: palette.text }]}>
+                Posko Penempatan
+              </Text>
+              {isEditing ? (
+                <TextInput
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    },
+                  ]}
+                  value={officeLocation}
+                  onChangeText={setOfficeLocation}
+                  placeholder="Contoh: Posko Keamanan Kampus III"
+                  placeholderTextColor={palette.textMuted}
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.readOnlyBox,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.borderMuted,
+                    },
+                  ]}
+                >
+                  <Ionicons name="location-outline" size={16} color={palette.textSecondary} />
+                  <Text style={[styles.readOnlyText, { color: palette.text }]}>
+                    {adminProfile.officeLocation || '-'}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {isEditing && (
+              <TouchableOpacity
+                style={[
+                  styles.saveBtn,
+                  { backgroundColor: palette.primary },
+                  isSaving && { opacity: 0.65 },
+                ]}
+                onPress={handleSaveProfile}
+                disabled={isSaving}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={18}
+                  color={palette.onPrimary}
+                />
+                <Text style={[styles.saveBtnText, { color: palette.onPrimary }]}>
+                  {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </Text>
+              </TouchableOpacity>
             )}
           </View>
 
-          {/* Simpan Button */}
-          {isEditing && (
-            <TouchableOpacity
-              style={[styles.saveBtn, isSaving && { opacity: 0.6 }]}
-              onPress={handleSaveProfile}
-              disabled={isSaving}
-              activeOpacity={0.8}
+          {/* Informasi Sistem */}
+          <Text style={[styles.sectionHeading, { color: palette.text }]}>
+            Informasi Sistem
+          </Text>
+          <View
+            style={[
+              styles.appInfoCard,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.appInfoLogoWrap,
+                {
+                  backgroundColor: palette.background,
+                  borderColor: palette.borderMuted,
+                },
+              ]}
             >
-              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-              <Text style={styles.saveBtnText}>
-                {isSaving ? "Menyimpan..." : "Simpan Perubahan Profil"}
+              <Image
+                source={require('@/assets/images/logo-temuin.png')}
+                style={styles.appInfoLogo}
+                resizeMode="contain"
+              />
+            </View>
+            <View style={styles.appInfoDetails}>
+              <Text style={[styles.appInfoTitle, { color: palette.text }]}>
+                TemuIn Pengelola
               </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Informasi Aplikasi TemuIn */}
-        <Text style={styles.sectionHeading}>Informasi Sistem</Text>
-        <View style={styles.appInfoCard}>
-          <View style={styles.appInfoLogoWrap}>
-            <Image
-              source={require('@/assets/images/logo-temuin.png')}
-              style={styles.appInfoLogo}
-              resizeMode="contain"
-            />
-          </View>
-          <View style={styles.appInfoDetails}>
-            <Text style={styles.appInfoTitle}>TemuIn Pengelola</Text>
-            <Text style={styles.appInfoTagline}>“Temukan • Laporkan • Bertemu”</Text>
-            <Text style={styles.appInfoUniversity}>Universitas Muhammadiyah Malang</Text>
-            <View style={styles.appInfoBadgeRow}>
-              <View style={styles.versionBadge}>
-                <Text style={styles.versionText}>v1.0.0 Admin Portal</Text>
-              </View>
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="shield-checkmark" size={12} color="#059669" />
-                <Text style={styles.verifiedText}>Terotentikasi</Text>
-              </View>
+              <Text style={[styles.appInfoUniversity, { color: palette.textSecondary }]}>
+                Universitas Muhammadiyah Malang
+              </Text>
+              <Text style={[styles.appInfoMeta, { color: palette.textMuted }]}>
+                v1.0.0 • Portal Petugas Terotentikasi
+              </Text>
             </View>
           </View>
-        </View>
 
-        {/* Preferensi Tampilan */}
-        <Text style={[styles.sectionHeading, { color: palette.text }]}>
-          Preferensi Aplikasi
-        </Text>
-        <PreferencesCard showFilterPreference={false} />
+          {/* Preferensi Tampilan */}
+          <Text style={[styles.sectionHeading, { color: palette.text }]}>
+            Preferensi Aplikasi
+          </Text>
+          <PreferencesCard showFilterPreference={false} />
 
-        {/* Status Notifikasi & Uji Pengiriman */}
-        <Text style={[styles.sectionHeading, { color: palette.text }]}>
-          Notifikasi Perangkat
-        </Text>
-        <NotificationStatusCard showTestButton />
-
-        {/* Logout Button */}
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
-          <Text style={styles.logoutBtnText}>Keluar dari Akun Petugas</Text>
-        </TouchableOpacity>
-      </ScrollView>
-
-      <AdminBottomNav activeTab="profile" />
-    </KeyboardAvoidingView>
+          {/* Logout Button */}
+          <TouchableOpacity
+            style={[
+              styles.logoutBtn,
+              {
+                backgroundColor: palette.dangerLight,
+                borderColor: palette.danger,
+              },
+            ]}
+            onPress={handleLogout}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="log-out-outline" size={18} color={palette.danger} />
+            <Text style={[styles.logoutBtnText, { color: palette.danger }]}>
+              Keluar dari Akun Petugas
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </AdminShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F8FAFC",
-  },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 30,
+    padding: Spacing.three,
+    paddingBottom: Spacing.five,
+    maxWidth: 840,
+    width: '100%',
+    alignSelf: 'center',
+    gap: Spacing.three,
   },
-  profileCardHeader: {
-    backgroundColor: "#c3c4d5",
-    borderRadius: 20,
-    padding: 20,
-    alignItems: "center",
-    marginBottom: 16,
+  profileSummaryCard: {
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    padding: Spacing.four,
   },
-  avatarWrap: {
-    position: "relative",
-    marginBottom: 12,
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: "#F1F5F9",
+  avatarEditRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
   },
-  avatarPlaceholder: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: "#EEF2FF",
-    alignItems: "center",
-    justifyContent: "center",
+  avatarActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
-  roleBadge: {
-    position: "absolute",
-    bottom: -2,
-    right: -2,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#4F46E5",
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 10,
+  avatarActionText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
+  },
+  summaryInfo: {
+    flex: 1,
     gap: 3,
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
   },
-  roleBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+  nameBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   profileName: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0F172A",
+    fontSize: Typography.size.title,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  roleBadge: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 2,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  roleBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   profileEmail: {
-    fontSize: 12,
-    color: "#4F46E5",
-    fontWeight: "600",
-    marginTop: 2,
+    fontSize: Typography.size.body,
   },
   profileRole: {
-    fontSize: 12,
-    color: "#64748B",
-    marginTop: 4,
-    textAlign: "center",
+    fontSize: Typography.size.caption,
   },
-  formContainer: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 16,
+  formCard: {
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: 16,
+    padding: Spacing.four,
   },
   formHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.three,
   },
   formHeaderTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#0F172A",
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   editToggleBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#EEF2FF",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   editToggleText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#4F46E5",
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
   cancelToggleBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   cancelToggleText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#DC2626",
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
-  avatarPickerSection: {
-    marginBottom: 14,
+  validationBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginBottom: Spacing.three,
+  },
+  validationText: {
+    flex: 1,
+    fontSize: Typography.size.body,
+    fontWeight: '600',
   },
   fieldGroup: {
-    marginBottom: 14,
+    marginBottom: Spacing.three,
   },
   fieldLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#334155",
+    fontSize: Typography.size.body,
+    fontWeight: '600',
     marginBottom: 6,
   },
-  textInput: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: "#0F172A",
+  fieldNote: {
+    fontSize: Typography.size.caption,
+    marginTop: 4,
   },
-  passwordWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
+  textInput: {
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    fontSize: Typography.size.body,
   },
   readOnlyBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: "#F1F5F9",
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
   },
   readOnlyText: {
-    fontSize: 13,
-    color: "#334155",
-    fontWeight: "600",
+    fontSize: Typography.size.body,
+    flex: 1,
   },
   saveBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#4F46E5",
-    borderRadius: 12,
-    paddingVertical: 13,
-    gap: 8,
-    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    height: 46,
+    borderRadius: AppRadius.small,
+    marginTop: Spacing.one,
   },
   saveBtnText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   sectionHeading: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginBottom: 10,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
+    marginTop: Spacing.one,
   },
   appInfoCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    gap: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-    marginBottom: 14,
+    padding: Spacing.three,
   },
   appInfoLogoWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 14,
-    backgroundColor: "#F8FAFC",
+    width: 52,
+    height: 52,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 4,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 6,
   },
   appInfoLogo: {
-    width: "100%",
-    height: "100%",
+    width: '100%',
+    height: '100%',
   },
   appInfoDetails: {
     flex: 1,
+    gap: 2,
   },
   appInfoTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0F172A",
-    letterSpacing: -0.3,
-  },
-  appInfoTagline: {
-    fontSize: 11,
-    color: "#F58220",
-    fontWeight: "700",
-    marginTop: 2,
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   appInfoUniversity: {
-    fontSize: 12,
-    color: "#0266B3",
-    fontWeight: "600",
-    marginTop: 2,
+    fontSize: Typography.size.body,
   },
-  appInfoBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 8,
-  },
-  versionBadge: {
-    backgroundColor: "#EFF6FF",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-  },
-  versionText: {
-    fontSize: 10,
-    color: "#0266B3",
-    fontWeight: "700",
-  },
-  verifiedBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    backgroundColor: "#ECFDF5",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-  },
-  verifiedText: {
-    fontSize: 10,
-    color: "#065F46",
-    fontWeight: "700",
+  appInfoMeta: {
+    fontSize: Typography.size.caption,
   },
   logoutBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FEF2F2",
-    borderRadius: 14,
-    paddingVertical: 14,
-    gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    height: 48,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    marginTop: Spacing.one,
   },
   logoutBtnText: {
-    color: "#DC2626",
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
 });

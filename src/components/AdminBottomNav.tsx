@@ -10,57 +10,72 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Typography } from '@/constants/theme';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
+
+export type AdminTabKey = 'dashboard' | 'reports' | 'items' | 'create' | 'claims' | 'profile';
 
 interface AdminBottomNavProps {
-  activeTab: 'dashboard' | 'items' | 'create' | 'claims' | 'profile';
+  activeTab: AdminTabKey;
 }
 
 export const AdminBottomNav: React.FC<AdminBottomNavProps> = ({ activeTab }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { claims } = useCampusData();
+  const { claims, items } = useCampusData();
+  const palette = useTheme();
 
-  const pendingVerificationCount = claims.filter(
+  const pendingClaimsCount = claims.filter(
     (c) => c.status === 'Menunggu Verifikasi'
   ).length;
+  const pendingReportsCount = items.filter(
+    (i) => i.type === 'lost' && i.verificationStatus === 'Menunggu Verifikasi'
+  ).length;
 
-  const tabs = [
+  const tabs: {
+    id: AdminTabKey;
+    label: string;
+    iconOutline: keyof typeof Ionicons.glyphMap;
+    iconFilled: keyof typeof Ionicons.glyphMap;
+    route: string;
+    badge?: number;
+  }[] = [
     {
       id: 'dashboard',
-      label: 'Dashboard',
-      iconOutline: 'grid-outline' as const,
-      iconFilled: 'grid' as const,
+      label: 'Beranda',
+      iconOutline: 'grid-outline',
+      iconFilled: 'grid',
       route: '/admin/dashboard',
+    },
+    {
+      id: 'reports',
+      label: 'Laporan',
+      iconOutline: 'document-text-outline',
+      iconFilled: 'document-text',
+      route: '/admin/reports',
+      badge: pendingReportsCount > 0 ? pendingReportsCount : undefined,
     },
     {
       id: 'items',
       label: 'Barang',
-      iconOutline: 'cube-outline' as const,
-      iconFilled: 'cube' as const,
+      iconOutline: 'cube-outline',
+      iconFilled: 'cube',
       route: '/admin/items',
-    },
-    {
-      id: 'create',
-      label: 'Input',
-      iconOutline: 'add-circle-outline' as const,
-      iconFilled: 'add-circle' as const,
-      route: '/admin/create',
-      isSpecial: true,
     },
     {
       id: 'claims',
       label: 'Klaim',
-      iconOutline: 'file-tray-full-outline' as const,
-      iconFilled: 'file-tray-full' as const,
+      iconOutline: 'shield-checkmark-outline',
+      iconFilled: 'shield-checkmark',
       route: '/admin/claims',
-      badge: pendingVerificationCount > 0 ? pendingVerificationCount : undefined,
+      badge: pendingClaimsCount > 0 ? pendingClaimsCount : undefined,
     },
     {
       id: 'profile',
       label: 'Profil',
-      iconOutline: 'person-outline' as const,
-      iconFilled: 'person' as const,
+      iconOutline: 'person-outline',
+      iconFilled: 'person',
       route: '/admin/profile',
     },
   ];
@@ -70,6 +85,8 @@ export const AdminBottomNav: React.FC<AdminBottomNavProps> = ({ activeTab }) => 
       style={[
         styles.navContainer,
         {
+          backgroundColor: palette.surface,
+          borderTopColor: palette.border,
           paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 8),
         },
       ]}
@@ -91,27 +108,24 @@ export const AdminBottomNav: React.FC<AdminBottomNavProps> = ({ activeTab }) => 
               <View style={styles.iconContainer}>
                 <Ionicons
                   name={isActive ? tab.iconFilled : tab.iconOutline}
-                  size={tab.isSpecial ? 26 : 22}
-                  color={
-                    tab.isSpecial
-                      ? '#4F46E5'
-                      : isActive
-                      ? '#4F46E5'
-                      : '#64748B'
-                  }
+                  size={21}
+                  color={isActive ? palette.primary : palette.textSecondary}
                 />
                 {tab.badge !== undefined && (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{tab.badge}</Text>
+                  <View style={[styles.badge, { backgroundColor: palette.danger }]}>
+                    <Text style={[styles.badgeText, { color: palette.onPrimary }]}>
+                      {tab.badge}
+                    </Text>
                   </View>
                 )}
               </View>
               <Text
                 style={[
                   styles.tabLabel,
+                  { color: isActive ? palette.primary : palette.textSecondary },
                   isActive && styles.tabLabelActive,
-                  tab.isSpecial && { color: '#4F46E5', fontWeight: '700' },
                 ]}
+                numberOfLines={1}
               >
                 {tab.label}
               </Text>
@@ -125,15 +139,8 @@ export const AdminBottomNav: React.FC<AdminBottomNavProps> = ({ activeTab }) => 
 
 const styles = StyleSheet.create({
   navContainer: {
-    backgroundColor: '#0F172A',
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
     paddingTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 8,
   },
   tabRow: {
     flexDirection: 'row',
@@ -152,29 +159,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: Typography.size.caption - 1,
     fontWeight: '500',
-    color: '#94A3B8',
     marginTop: 4,
   },
   tabLabelActive: {
-    color: '#818CF8',
     fontWeight: '700',
   },
   badge: {
     position: 'absolute',
     top: -4,
     right: -10,
-    backgroundColor: '#EF4444',
     borderRadius: 9,
-    minWidth: 18,
-    height: 18,
+    minWidth: 17,
+    height: 17,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   badgeText: {
-    color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '700',
   },

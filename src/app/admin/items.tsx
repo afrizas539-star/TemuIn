@@ -5,71 +5,96 @@ import React, { useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
-import { AdminBottomNav } from '@/components/AdminBottomNav';
 import { AdminCameraPicker } from '@/components/AdminCameraPicker';
-import { AdminHeader } from '@/components/AdminHeader';
+import { AdminShell } from '@/components/AdminShell';
+import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { ItemCard } from '@/components/ItemCard';
-import { StatusBadge } from '@/components/StatusBadge';
 import { CAMPUS_CATEGORIES, STATUS_COLORS } from '@/constants/initialData';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { deletePhotoFromStorage, isSupabaseStorageUrl } from '@/services/supabase/storageService';
 import { CampusItem, ItemStatus } from '@/types';
 
+const LOST_STATUSES: ItemStatus[] = [
+  'DALAM PENCARIAN',
+  'BARANG DITEMUKAN',
+  'SELESAI',
+];
+
+const FOUND_STATUSES: ItemStatus[] = [
+  'TERSEDIA',
+  'DIAMBIL / SELESAI',
+];
+
+const ALL_STATUS_FILTERS: string[] = [
+  'Semua Status',
+  'TERSEDIA',
+  'DALAM PENCARIAN',
+  'BARANG DITEMUKAN',
+  'DIAMBIL / SELESAI',
+  'SELESAI',
+];
+
 export default function AdminItemsScreen() {
   const router = useRouter();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
+  const { width } = useWindowDimensions();
   const { isAdminAuthenticated, role, isLoadingAuth } = useAuth();
-  const { items, updateItemStatus, updateItem, deleteItem } = useCampusData();
+  const { items, updateItemStatus, updateItem, deleteItem, refreshData } = useCampusData();
 
   useEffect(() => {
-    if (!isLoadingAuth) {
-      if (!isAdminAuthenticated) {
-        if (role === 'student') {
-          Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses panel pengelolaan barang.');
-          router.replace('/home');
-        } else {
-          router.replace('/login');
-        }
+    if (!isLoadingAuth && !isAdminAuthenticated) {
+      if (role === 'student') {
+        Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses panel pengelolaan barang.');
+        router.replace('/home');
+      } else {
+        router.replace('/login');
       }
     }
-  }, [isAdminAuthenticated, role, isLoadingAuth]);
+  }, [isAdminAuthenticated, role, isLoadingAuth, router]);
 
   const [search, setSearch] = useState('');
+  const [selectedType, setSelectedType] = useState<'all' | 'found' | 'lost'>('all');
   const [selectedCat, setSelectedCat] = useState('Semua');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('Semua Status');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+
   const [selectedItemForStatus, setSelectedItemForStatus] = useState<CampusItem | null>(null);
   const [selectedItemForPhoto, setSelectedItemForPhoto] = useState<CampusItem | null>(null);
 
-  // PRIORITAS 8: Status Barang Hilang dan Temuan Dipisah
-  const LOST_STATUSES: ItemStatus[] = [
-    'DALAM PENCARIAN',
-    'BARANG DITEMUKAN',
-    'SELESAI',
-  ];
+  // Edit Item Modal state
+  const [editingItem, setEditingItem] = useState<CampusItem | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCategory, setEditCategory] = useState(CAMPUS_CATEGORIES[1]);
+  const [editLocation, setEditLocation] = useState('');
+  const [editFaculty, setEditFaculty] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editReporter, setEditReporter] = useState('');
+  const [editValidationError, setEditValidationError] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  const FOUND_STATUSES: ItemStatus[] = [
-    'TERSEDIA',
-    'DIAMBIL / SELESAI',
-  ];
-
-  const ALL_STATUS_FILTERS: string[] = [
-    'Semua Status',
-    'TERSEDIA',
-    'DALAM PENCARIAN',
-    'BARANG DITEMUKAN',
-    'DIAMBIL / SELESAI',
-    'SELESAI',
-  ];
+  const isWideGrid = width >= 960;
 
   const filteredItems = items.filter((item) => {
+    const matchType = selectedType === 'all' || item.type === selectedType;
     const matchCat = selectedCat === 'Semua' || item.category === selectedCat;
     const matchStatus =
       selectedStatusFilter === 'Semua Status' || item.status === selectedStatusFilter;
@@ -78,471 +103,1164 @@ export default function AdminItemsScreen() {
       !q ||
       item.title.toLowerCase().includes(q) ||
       item.location.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q) ||
+      item.reporter.toLowerCase().includes(q) ||
       item.description.toLowerCase().includes(q);
-    return matchCat && matchStatus && matchSearch;
+    return matchType && matchCat && matchStatus && matchSearch;
   });
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    setActionError(null);
+    refreshData()
+      .catch((err) => setActionError(err))
+      .finally(() => setIsRefreshing(false));
+  };
 
   const handleApplyStatusChange = async (newStatus: ItemStatus) => {
     if (!selectedItemForStatus) return;
-    await updateItemStatus(selectedItemForStatus.id, newStatus);
-    setSelectedItemForStatus(null);
-    Alert.alert('Sukses', `Status barang telah diubah menjadi: ${newStatus}`);
+    try {
+      setActionError(null);
+      await updateItemStatus(selectedItemForStatus.id, newStatus);
+      setSelectedItemForStatus(null);
+      Alert.alert('Sukses', `Status barang diubah menjadi: ${newStatus}`);
+    } catch (err) {
+      setActionError(err);
+    }
+  };
+
+  const openEditModal = (item: CampusItem) => {
+    setEditingItem(item);
+    setEditTitle(item.title);
+    setEditCategory(item.category);
+    setEditLocation(item.location);
+    setEditFaculty(item.faculty || '');
+    setEditDescription(item.description);
+    setEditReporter(item.reporter || '');
+    setEditValidationError('');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingItem) return;
+    if (!editTitle.trim()) {
+      setEditValidationError('Nama barang wajib diisi.');
+      return;
+    }
+    if (!editLocation.trim()) {
+      setEditValidationError('Lokasi kejadian wajib diisi.');
+      return;
+    }
+    if (!editDescription.trim()) {
+      setEditValidationError('Deskripsi barang wajib diisi.');
+      return;
+    }
+
+    try {
+      setIsSavingEdit(true);
+      setEditValidationError('');
+      await updateItem(editingItem.id, {
+        title: editTitle.trim(),
+        category: editCategory,
+        location: editLocation.trim(),
+        faculty: editFaculty.trim() || undefined,
+        description: editDescription.trim(),
+        reporter: editReporter.trim() || editingItem.reporter,
+      });
+      setEditingItem(null);
+      Alert.alert('Tersimpan', 'Perubahan data barang berhasil disimpan.');
+    } catch (err) {
+      setEditValidationError(
+        err instanceof Error ? err.message : 'Gagal menyimpan perubahan data.'
+      );
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const handleDeleteItem = (item: CampusItem) => {
     Alert.alert(
       'Hapus Barang',
-      `Apakah Anda yakin ingin menghapus "${item.title}"?`,
+      `Hapus "${item.title}" secara permanen dari katalog kampus?`,
       [
         { text: 'Batal', style: 'cancel' },
         {
           text: 'Hapus',
           style: 'destructive',
           onPress: async () => {
-            await deleteItem(item.id);
+            try {
+              setActionError(null);
+              await deleteItem(item.id);
+              if (editingItem?.id === item.id) {
+                setEditingItem(null);
+              }
+              if (item.image && isSupabaseStorageUrl(item.image)) {
+                deletePhotoFromStorage(item.image).catch(() => {});
+              }
+            } catch (err) {
+              setActionError(err);
+            }
           },
         },
       ]
     );
   };
 
+  const resetAllFilters = () => {
+    setSearch('');
+    setSelectedType('all');
+    setSelectedCat('Semua');
+    setSelectedStatusFilter('Semua Status');
+  };
+
   if (isLoadingAuth || !isAdminAuthenticated) {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <AdminShell
+      activeTab="items"
+      title="Data Barang"
+      subtitle={`Menampilkan ${filteredItems.length} dari ${items.length} barang`}
+      rightAction={
+        <TouchableOpacity
+          style={[styles.headerAddBtn, { backgroundColor: palette.primary }]}
+          onPress={() => router.push('/admin/create')}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="add" size={16} color={palette.onPrimary} />
+          <Text style={[styles.headerAddBtnText, { color: palette.onPrimary }]}>
+            Input
+          </Text>
+        </TouchableOpacity>
+      }
+    >
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      <AdminHeader
-        title="Pengelolaan Data Barang"
-        subtitle={`Total ${items.length} barang tercatat dalam sistem`}
-      />
+      {/* Filter & Search Section */}
+      <View
+        style={[
+          styles.filterSection,
+          {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
+          },
+        ]}
+      >
+        <View style={styles.searchAndTypeRow}>
+          <View
+            style={[
+              styles.searchBar,
+              {
+                backgroundColor: palette.background,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Ionicons name="search-outline" size={18} color={palette.textSecondary} />
+            <TextInput
+              style={[styles.searchInput, { color: palette.text }]}
+              placeholder="Cari nama barang, lokasi, kategori, pelapor..."
+              placeholderTextColor={palette.textMuted}
+              value={search}
+              onChangeText={setSearch}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch('')}>
+                <Ionicons name="close-circle" size={18} color={palette.textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
 
-      {/* Filter Section */}
-      <View style={styles.filterSection}>
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#64748B" />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Cari nama barang, lokasi, atau deskripsi..."
-            placeholderTextColor="#94A3B8"
-            value={search}
-            onChangeText={setSearch}
-          />
-          {search.length > 0 && (
-            <TouchableOpacity onPress={() => setSearch('')}>
-              <Ionicons name="close-circle" size={18} color="#94A3B8" />
-            </TouchableOpacity>
-          )}
+          <View
+            style={[
+              styles.typeSwitchGroup,
+              {
+                backgroundColor: palette.background,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            {(
+              [
+                { key: 'all', label: 'Semua' },
+                { key: 'found', label: 'Temuan' },
+                { key: 'lost', label: 'Hilang' },
+              ] as const
+            ).map((opt) => {
+              const active = selectedType === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[
+                    styles.typeSwitchBtn,
+                    active && { backgroundColor: palette.primary },
+                  ]}
+                  onPress={() => setSelectedType(opt.key)}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.typeSwitchText,
+                      { color: active ? palette.onPrimary : palette.textSecondary },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
-        {/* Status Horizontal Quick Filters */}
-        <FlatList
+        {/* Category Filter */}
+        <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          data={ALL_STATUS_FILTERS}
-          keyExtractor={(item) => item}
-          contentContainerStyle={styles.statusFilterScroll}
-          renderItem={({ item: st }) => {
+          contentContainerStyle={styles.filterScrollRow}
+        >
+          {CAMPUS_CATEGORIES.map((cat) => {
+            const isSelected = selectedCat === cat;
+            return (
+              <TouchableOpacity
+                key={cat}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: isSelected ? palette.primaryLight : palette.background,
+                    borderColor: isSelected ? palette.primary : palette.border,
+                  },
+                ]}
+                onPress={() => setSelectedCat(cat)}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    { color: isSelected ? palette.primary : palette.textSecondary },
+                  ]}
+                >
+                  {cat}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {/* Status Filter */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScrollRow}
+        >
+          {ALL_STATUS_FILTERS.map((st) => {
             const isSelected = selectedStatusFilter === st;
             return (
               <TouchableOpacity
+                key={st}
                 style={[
-                  styles.statusFilterChip,
-                  isSelected && styles.statusFilterChipActive,
+                  styles.filterChip,
+                  {
+                    backgroundColor: isSelected ? palette.primary : palette.surface,
+                    borderColor: isSelected ? palette.primary : palette.border,
+                  },
                 ]}
                 onPress={() => setSelectedStatusFilter(st)}
               >
                 <Text
                   style={[
-                    styles.statusFilterText,
-                    isSelected && styles.statusFilterTextActive,
+                    styles.filterChipText,
+                    { color: isSelected ? palette.onPrimary : palette.textSecondary },
                   ]}
                 >
                   {st}
                 </Text>
               </TouchableOpacity>
             );
-          }}
-        />
+          })}
+        </ScrollView>
       </View>
 
-      {/* Items List */}
+      {/* Error feedback */}
+      {actionError ? (
+        <View style={{ paddingHorizontal: Spacing.three, paddingTop: Spacing.two }}>
+          <ApiErrorMessage
+            error={actionError}
+            onRetry={handleRefresh}
+            onDismiss={() => setActionError(null)}
+          />
+        </View>
+      ) : null}
+
+      {/* Items List / Grid */}
       <FlatList
+        key={isWideGrid ? 'grid-2' : 'list-1'}
         data={filteredItems}
+        numColumns={isWideGrid ? 2 : 1}
+        columnWrapperStyle={isWideGrid ? styles.gridRow : undefined}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            tintColor={palette.primary}
+            colors={[palette.primary]}
+          />
+        }
         renderItem={({ item }) => (
-          <View style={styles.cardContainer}>
+          <View
+            style={[
+              styles.cardContainer,
+              isWideGrid && { flex: 1 },
+            ]}
+          >
             <ItemCard item={item} isAdmin />
 
-            {/* Quick Status Action Bar */}
-            <View style={styles.cardAdminControls}>
+            <View
+              style={[
+                styles.cardAdminControls,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
               <TouchableOpacity
-                style={styles.changeStatusBtn}
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: palette.background,
+                    borderColor: palette.border,
+                  },
+                ]}
+                onPress={() => openEditModal(item)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="create-outline" size={14} color={palette.text} />
+                <Text style={[styles.actionBtnText, { color: palette.text }]}>Edit</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: palette.primaryLight,
+                    borderColor: palette.border,
+                  },
+                ]}
                 onPress={() => setSelectedItemForStatus(item)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="swap-horizontal" size={15} color="#4F46E5" />
-                <Text style={styles.changeStatusBtnText}>Ubah Status</Text>
+                <Ionicons name="swap-horizontal-outline" size={14} color={palette.primary} />
+                <Text style={[styles.actionBtnText, { color: palette.primary }]}>
+                  Status
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.changeStatusBtn, { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' }]}
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: palette.background,
+                    borderColor: palette.border,
+                  },
+                ]}
                 onPress={() => setSelectedItemForPhoto(item)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="camera" size={15} color="#0266B3" />
-                <Text style={[styles.changeStatusBtnText, { color: '#0266B3' }]}>Foto</Text>
+                <Ionicons name="camera-outline" size={14} color={palette.primary} />
+                <Text style={[styles.actionBtnText, { color: palette.primary }]}>
+                  Foto
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.deleteQuickBtn}
+                style={[
+                  styles.deleteBtn,
+                  {
+                    backgroundColor: palette.dangerLight,
+                    borderColor: palette.danger,
+                  },
+                ]}
                 onPress={() => handleDeleteItem(item)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="trash-outline" size={15} color="#DC2626" />
-                <Text style={styles.deleteQuickBtnText}>Hapus</Text>
+                <Ionicons name="trash-outline" size={14} color={palette.danger} />
+                <Text style={[styles.actionBtnText, { color: palette.danger }]}>
+                  Hapus
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         )}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="cube-outline" size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Tidak ada barang yang cocok</Text>
-            <Text style={styles.emptySubtitle}>
-              Coba ganti filter status atau kata kunci pencarian.
+          <View
+            style={[
+              styles.emptyContainer,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Ionicons name="cube-outline" size={40} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>
+              Tidak ada barang yang cocok
             </Text>
+            <Text style={[styles.emptySubtitle, { color: palette.textSecondary }]}>
+              Coba ubah filter kategori, status, atau kata kunci pencarian.
+            </Text>
+            {(search ||
+              selectedType !== 'all' ||
+              selectedCat !== 'Semua' ||
+              selectedStatusFilter !== 'Semua Status') && (
+              <TouchableOpacity
+                style={[
+                  styles.resetFilterBtn,
+                  {
+                    backgroundColor: palette.primaryLight,
+                    borderColor: palette.primary,
+                  },
+                ]}
+                onPress={resetAllFilters}
+              >
+                <Text style={[styles.resetFilterText, { color: palette.primary }]}>
+                  Atur Ulang Filter
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         }
       />
 
-      <AdminBottomNav activeTab="items" />
+      {/* Modal Edit Data Barang */}
+      <Modal
+        visible={editingItem !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingItem(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}
+        >
+          <View
+            style={[
+              styles.modalDialog,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            {editingItem && (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View style={styles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.modalTitle, { color: palette.text }]}>
+                      Edit Data Barang
+                    </Text>
+                    <Text style={[styles.modalItemTitle, { color: palette.textSecondary }]} numberOfLines={1}>
+                      {editingItem.title}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setEditingItem(null)}
+                    style={{ padding: Spacing.one }}
+                  >
+                    <Ionicons name="close" size={22} color={palette.text} />
+                  </TouchableOpacity>
+                </View>
+
+                {editValidationError ? (
+                  <View
+                    style={[
+                      styles.inlineErrorBox,
+                      {
+                        backgroundColor: palette.dangerLight,
+                        borderColor: palette.danger,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="alert-circle-outline" size={16} color={palette.danger} />
+                    <Text style={[styles.inlineErrorText, { color: palette.danger }]}>
+                      {editValidationError}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>Nama Barang *</Text>
+                  <TextInput
+                    style={[
+                      styles.editInput,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                    value={editTitle}
+                    onChangeText={setEditTitle}
+                    placeholder="Nama barang"
+                    placeholderTextColor={palette.textMuted}
+                  />
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>Kategori</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.editCatRow}>
+                      {CAMPUS_CATEGORIES.filter((c) => c !== 'Semua').map((cat) => {
+                        const selected = editCategory === cat;
+                        return (
+                          <TouchableOpacity
+                            key={cat}
+                            style={[
+                              styles.filterChip,
+                              {
+                                backgroundColor: selected ? palette.primary : palette.background,
+                                borderColor: selected ? palette.primary : palette.border,
+                              },
+                            ]}
+                            onPress={() => setEditCategory(cat)}
+                          >
+                            <Text
+                              style={[
+                                styles.filterChipText,
+                                { color: selected ? palette.onPrimary : palette.textSecondary },
+                              ]}
+                            >
+                              {cat}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>Lokasi *</Text>
+                  <TextInput
+                    style={[
+                      styles.editInput,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                    value={editLocation}
+                    onChangeText={setEditLocation}
+                    placeholder="Lokasi ditemukan / hilang"
+                    placeholderTextColor={palette.textMuted}
+                  />
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>
+                    Fakultas / Unit (Opsional)
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.editInput,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                    value={editFaculty}
+                    onChangeText={setEditFaculty}
+                    placeholder="Contoh: Fakultas Teknik, GKB 3"
+                    placeholderTextColor={palette.textMuted}
+                  />
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>
+                    Petugas / Pelapor
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.editInput,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                    value={editReporter}
+                    onChangeText={setEditReporter}
+                    placeholder="Nama petugas atau pelapor"
+                    placeholderTextColor={palette.textMuted}
+                  />
+                </View>
+
+                <View style={styles.editFieldGroup}>
+                  <Text style={[styles.editLabel, { color: palette.text }]}>Deskripsi *</Text>
+                  <TextInput
+                    style={[
+                      styles.editInput,
+                      styles.editTextArea,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                    value={editDescription}
+                    onChangeText={setEditDescription}
+                    placeholder="Ciri fisik atau kondisi barang"
+                    placeholderTextColor={palette.textMuted}
+                    multiline
+                    numberOfLines={4}
+                  />
+                </View>
+
+                {/* Distinct Simpan, Batal, and Hapus buttons */}
+                <View style={styles.editActionsRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.editDeleteActionBtn,
+                      {
+                        backgroundColor: palette.dangerLight,
+                        borderColor: palette.danger,
+                      },
+                    ]}
+                    onPress={() => handleDeleteItem(editingItem)}
+                    disabled={isSavingEdit}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={palette.danger} />
+                    <Text style={[styles.editActionText, { color: palette.danger }]}>
+                      Hapus
+                    </Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.editRightActions}>
+                    <TouchableOpacity
+                      style={[
+                        styles.editCancelBtn,
+                        {
+                          backgroundColor: palette.background,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                      onPress={() => setEditingItem(null)}
+                      disabled={isSavingEdit}
+                    >
+                      <Text style={[styles.editActionText, { color: palette.textSecondary }]}>
+                        Batal
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.editSaveBtn,
+                        { backgroundColor: palette.primary },
+                        isSavingEdit && { opacity: 0.65 },
+                      ]}
+                      onPress={handleSaveEdit}
+                      disabled={isSavingEdit}
+                    >
+                      <Text style={[styles.editActionText, { color: palette.onPrimary }]}>
+                        {isSavingEdit ? 'Menyimpan...' : 'Simpan'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </ScrollView>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Modal Ubah Status */}
       <Modal
         visible={selectedItemForStatus !== null}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setSelectedItemForStatus(null)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalDialog,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
             {selectedItemForStatus && (
               <>
                 <View style={styles.modalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.modalTitle}>Ubah Status Barang</Text>
-                    <Text style={styles.modalItemTitle} numberOfLines={1}>
+                    <Text style={[styles.modalTitle, { color: palette.text }]}>
+                      Ubah Status Barang
+                    </Text>
+                    <Text
+                      style={[styles.modalItemTitle, { color: palette.textSecondary }]}
+                      numberOfLines={1}
+                    >
                       {selectedItemForStatus.title}
                     </Text>
                   </View>
                   <TouchableOpacity
                     onPress={() => setSelectedItemForStatus(null)}
-                    style={{ padding: 4 }}
+                    style={{ padding: Spacing.one }}
                   >
-                    <Ionicons name="close" size={24} color="#0F172A" />
+                    <Ionicons name="close" size={22} color={palette.text} />
                   </TouchableOpacity>
                 </View>
 
-                <Text style={styles.modalDesc}>
-                  Pilih status baru. Status yang dipilih akan langsung diperbarui di seluruh halaman mahasiswa:
+                <Text style={[styles.modalDesc, { color: palette.textSecondary }]}>
+                  Pilih status baru. Perubahan langsung tampil di katalog mahasiswa.
                 </Text>
 
-                {(selectedItemForStatus.type === 'lost' ? LOST_STATUSES : FOUND_STATUSES).map((st) => {
+                {(selectedItemForStatus.type === 'lost'
+                  ? LOST_STATUSES
+                  : FOUND_STATUSES
+                ).map((st) => {
                   const isCurrent = selectedItemForStatus.status === st;
-                  const color = STATUS_COLORS[st]?.text || '#4F46E5';
+                  const dotColor = STATUS_COLORS[st]?.text || palette.primary;
                   return (
                     <TouchableOpacity
                       key={st}
                       style={[
                         styles.statusOptionBtn,
-                        isCurrent && styles.statusOptionBtnCurrent,
+                        {
+                          backgroundColor: isCurrent ? palette.primaryLight : palette.background,
+                          borderColor: isCurrent ? palette.primary : palette.border,
+                        },
                       ]}
                       onPress={() => handleApplyStatusChange(st)}
                     >
-                      <View
-                        style={[styles.statusOptionDot, { backgroundColor: color }]}
-                      />
+                      <View style={[styles.statusOptionDot, { backgroundColor: dotColor }]} />
                       <Text
                         style={[
                           styles.statusOptionBtnText,
-                          isCurrent && styles.statusOptionBtnTextCurrent,
+                          { color: isCurrent ? palette.primary : palette.text },
                         ]}
                       >
                         {st}
                       </Text>
                       {isCurrent && (
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={18}
-                          color="#4F46E5"
-                        />
+                        <Ionicons name="checkmark-circle" size={18} color={palette.primary} />
                       )}
                     </TouchableOpacity>
                   );
                 })}
+
+                <TouchableOpacity
+                  style={[
+                    styles.modalCancelFullBtn,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                  onPress={() => setSelectedItemForStatus(null)}
+                >
+                  <Text style={[styles.editActionText, { color: palette.textSecondary }]}>
+                    Batal
+                  </Text>
+                </TouchableOpacity>
               </>
             )}
           </View>
         </View>
       </Modal>
 
-      {/* Modal Dokumentasi & Edit Foto Barang (Fitur Kamera Petugas) */}
+      {/* Modal Perbarui Foto Barang */}
       <Modal
         visible={selectedItemForPhoto !== null}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setSelectedItemForPhoto(null)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalDialog,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
             {selectedItemForPhoto && (
-              <>
+              <ScrollView showsVerticalScrollIndicator={false}>
                 <View style={styles.modalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.modalTitle}>Perbarui Foto Barang</Text>
-                    <Text style={styles.modalItemTitle} numberOfLines={1}>
+                    <Text style={[styles.modalTitle, { color: palette.text }]}>
+                      Perbarui Foto Barang
+                    </Text>
+                    <Text
+                      style={[styles.modalItemTitle, { color: palette.textSecondary }]}
+                      numberOfLines={1}
+                    >
                       {selectedItemForPhoto.title}
                     </Text>
                   </View>
                   <TouchableOpacity
                     onPress={() => setSelectedItemForPhoto(null)}
-                    style={{ padding: 4 }}
+                    style={{ padding: Spacing.one }}
                   >
-                    <Ionicons name="close" size={24} color="#0F172A" />
+                    <Ionicons name="close" size={22} color={palette.text} />
                   </TouchableOpacity>
                 </View>
 
-                <Text style={styles.modalDesc}>
-                  Gunakan kamera perangkat untuk memotret kondisi fisik barang terkini atau pilih foto dari galeri. Foto otomatis disimpan ke Supabase Storage.
+                <Text style={[styles.modalDesc, { color: palette.textSecondary }]}>
+                  Ambil foto kondisi fisik barang dengan kamera atau pilih dari galeri.
                 </Text>
 
                 <AdminCameraPicker
                   imageUri={selectedItemForPhoto.image}
                   onImageUploaded={async (newUrl) => {
-                    const oldUrl = selectedItemForPhoto.image;
-                    await updateItem(selectedItemForPhoto.id, { image: newUrl });
-                    // Hapus foto lama dari Storage setelah pembaruan database berhasil
-                    if (oldUrl && oldUrl !== newUrl && isSupabaseStorageUrl(oldUrl)) {
-                      deletePhotoFromStorage(oldUrl).catch(() => {});
+                    try {
+                      const oldUrl = selectedItemForPhoto.image;
+                      await updateItem(selectedItemForPhoto.id, { image: newUrl });
+                      if (oldUrl && oldUrl !== newUrl && isSupabaseStorageUrl(oldUrl)) {
+                        deletePhotoFromStorage(oldUrl).catch(() => {});
+                      }
+                      setSelectedItemForPhoto(null);
+                      Alert.alert('Sukses', 'Foto barang berhasil diperbarui.');
+                    } catch (err) {
+                      setActionError(err);
                     }
-                    setSelectedItemForPhoto(null);
-                    Alert.alert('Sukses', 'Foto barang berhasil diperbarui di katalog kampus!');
                   }}
                   onImageRemoved={async () => {
-                    const oldUrl = selectedItemForPhoto.image;
-                    const fallbackPlaceholder =
-                      selectedItemForPhoto.type === 'found'
-                        ? 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?q=80&w=600&auto=format&fit=crop'
-                        : 'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?q=80&w=600&auto=format&fit=crop';
-                    await updateItem(selectedItemForPhoto.id, {
-                      image: fallbackPlaceholder,
-                    });
-                    if (oldUrl && isSupabaseStorageUrl(oldUrl)) {
-                      deletePhotoFromStorage(oldUrl).catch(() => {});
+                    try {
+                      const oldUrl = selectedItemForPhoto.image;
+                      const fallbackPlaceholder =
+                        selectedItemForPhoto.type === 'found'
+                          ? 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?q=80&w=600&auto=format&fit=crop'
+                          : 'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?q=80&w=600&auto=format&fit=crop';
+                      await updateItem(selectedItemForPhoto.id, {
+                        image: fallbackPlaceholder,
+                      });
+                      if (oldUrl && isSupabaseStorageUrl(oldUrl)) {
+                        deletePhotoFromStorage(oldUrl).catch(() => {});
+                      }
+                      setSelectedItemForPhoto(null);
+                      Alert.alert('Info', 'Foto barang diganti gambar default.');
+                    } catch (err) {
+                      setActionError(err);
                     }
-                    setSelectedItemForPhoto(null);
-                    Alert.alert('Info', 'Foto barang telah dihapus dan diganti placeholder.');
                   }}
                   title="Kamera & Foto Barang"
-                  subtitle="Ambil foto fisik barang langsung dengan kamera HP"
+                  subtitle="Ambil foto fisik barang atau pilih dari galeri"
                   storageFolder={
                     selectedItemForPhoto.type === 'found' ? 'items/found' : 'items/lost'
                   }
                 />
-              </>
+
+                <TouchableOpacity
+                  style={[
+                    styles.modalCancelFullBtn,
+                    {
+                      backgroundColor: palette.background,
+                      borderColor: palette.border,
+                      marginTop: Spacing.three,
+                    },
+                  ]}
+                  onPress={() => setSelectedItemForPhoto(null)}
+                >
+                  <Text style={[styles.editActionText, { color: palette.textSecondary }]}>
+                    Tutup
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
             )}
           </View>
         </View>
       </Modal>
-    </View>
+    </AdminShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  filterSection: {
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  searchBar: {
+  headerAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 42,
-    marginHorizontal: 16,
+    gap: 4,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: AppRadius.small,
+  },
+  headerAddBtnText: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
+  },
+  filterSection: {
+    paddingVertical: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    borderBottomWidth: 1,
+    gap: Spacing.two,
+  },
+  searchAndTypeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+    alignItems: 'center',
+  },
+  searchBar: {
+    flex: 1,
+    minWidth: 220,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: AppRadius.small,
+    paddingHorizontal: Spacing.three,
+    height: 44,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 8,
-    marginBottom: 10,
+    gap: Spacing.two,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
-    color: '#0F172A',
-    paddingVertical: 0,
+    fontSize: Typography.size.body,
+    fontWeight: '500',
   },
-  statusFilterScroll: {
-    paddingHorizontal: 16,
-    gap: 8,
+  typeSwitchGroup: {
+    flexDirection: 'row',
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    padding: 3,
+    gap: 3,
   },
-  statusFilterChip: {
-    paddingHorizontal: 12,
+  typeSwitchBtn: {
+    paddingHorizontal: Spacing.three,
     paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
+    borderRadius: AppRadius.small,
   },
-  statusFilterChipActive: {
-    backgroundColor: '#4F46E5',
-  },
-  statusFilterText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  statusFilterTextActive: {
-    color: '#FFFFFF',
+  typeSwitchText: {
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
+  filterScrollRow: {
+    gap: Spacing.one,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '600',
+  },
   listContent: {
-    padding: 16,
-    paddingBottom: 30,
+    padding: Spacing.three,
+    paddingBottom: Spacing.five,
+  },
+  gridRow: {
+    gap: Spacing.three,
   },
   cardContainer: {
-    marginBottom: 16,
+    marginBottom: Spacing.three,
   },
   cardAdminControls: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 8,
-    marginTop: -8,
+    flexWrap: 'wrap',
+    gap: Spacing.one,
+    marginTop: Spacing.one,
+    padding: Spacing.two,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderTopWidth: 0,
-    borderTopLeftRadius: 0,
-    borderTopRightRadius: 0,
-    gap: 8,
-    justifyContent: 'flex-end',
   },
-  changeStatusBtn: {
+  actionBtn: {
+    flex: 1,
+    minWidth: 72,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EEF2FF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    justifyContent: 'center',
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     gap: 5,
   },
-  changeStatusBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#4F46E5',
-  },
-  deleteQuickBtn: {
+  deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    justifyContent: 'center',
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     gap: 5,
   },
-  deleteQuickBtnText: {
-    fontSize: 12,
+  actionBtnText: {
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#DC2626',
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    padding: Spacing.five,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    marginTop: Spacing.four,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#334155',
-    marginTop: 12,
+    marginTop: Spacing.three,
   },
   emptySubtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4,
+    fontSize: Typography.size.body,
+    marginTop: Spacing.one,
+    textAlign: 'center',
+  },
+  resetFilterBtn: {
+    marginTop: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  resetFilterText: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.three,
   },
-  modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '85%',
+  modalDialog: {
+    width: '100%',
+    maxWidth: 520,
+    maxHeight: '90%',
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.four,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 6,
+    marginBottom: Spacing.two,
   },
   modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.title,
+    fontWeight: '700',
   },
   modalItemTitle: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.body,
+    fontWeight: '500',
     marginTop: 2,
   },
   modalDesc: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 14,
-    lineHeight: 17,
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
+    marginBottom: Spacing.three,
+  },
+  inlineErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginBottom: Spacing.three,
+  },
+  inlineErrorText: {
+    flex: 1,
+    fontSize: Typography.size.body,
+    fontWeight: '600',
+  },
+  editFieldGroup: {
+    marginBottom: Spacing.three,
+  },
+  editLabel: {
+    fontSize: Typography.size.body,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  editInput: {
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    fontSize: Typography.size.body,
+  },
+  editTextArea: {
+    height: 96,
+    textAlignVertical: 'top',
+  },
+  editCatRow: {
+    flexDirection: 'row',
+    gap: Spacing.one,
+  },
+  editActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.two,
+    gap: Spacing.two,
+  },
+  editRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  editDeleteActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  editCancelBtn: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  editSaveBtn: {
+    paddingHorizontal: Spacing.four,
+    paddingVertical: 10,
+    borderRadius: AppRadius.small,
+  },
+  editActionText: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   statusOptionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
-    marginBottom: 8,
+    padding: Spacing.three,
+    borderRadius: AppRadius.small,
+    marginBottom: Spacing.two,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  statusOptionBtnCurrent: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE',
+    gap: Spacing.two,
   },
   statusOptionDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 10,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   statusOptionBtnText: {
     flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#1E293B',
-  },
-  statusOptionBtnTextCurrent: {
-    color: '#4F46E5',
+    fontSize: Typography.size.body,
     fontWeight: '700',
+  },
+  modalCancelFullBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginTop: Spacing.one,
   },
 });

@@ -110,7 +110,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
         setConnectionState('server_unavailable');
         prevOnlineRef.current = false;
       }
-    } catch (err) {
+    } catch {
       setIsBackendReachable(false);
       setConnectionState('server_unavailable');
       prevOnlineRef.current = false;
@@ -120,8 +120,10 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   useEffect(() => {
-    // 1. Jalankan pemeriksaan awal
-    checkHealthAndNetwork();
+    // 1. Jalankan pemeriksaan awal secara asynchronous setelah mount
+    const initTimer = setTimeout(() => {
+      checkHealthAndNetwork();
+    }, 0);
 
     // 2. Pasang listener konektivitas NetInfo (kompatibel Expo)
     const unsubscribeNetInfo = NetInfo.addEventListener((state: NetInfoState) => {
@@ -148,6 +150,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
 
     // Bersihkan semua listener saat unmount
     return () => {
+      clearTimeout(initTimer);
       unsubscribeNetInfo();
       clearInterval(intervalId);
       subscriptionAppState.remove();

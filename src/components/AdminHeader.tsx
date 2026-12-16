@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -10,46 +9,84 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
 interface AdminHeaderProps {
   title: string;
   subtitle?: string;
   showBack?: boolean;
+  onOpenMenu?: () => void;
+  rightAction?: React.ReactNode;
 }
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
   title,
   subtitle,
   showBack = false,
+  onOpenMenu,
+  rightAction,
 }) => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
 
   return (
     <View
       style={[
         styles.headerContainer,
         {
-          paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
+          backgroundColor: palette.surface,
+          borderBottomColor: palette.border,
+          paddingTop: getHeaderTopPadding(insets.top),
         },
       ]}
     >
       <View style={styles.topRow}>
         <View style={styles.leftGroup}>
-          {showBack && (
+          {showBack ? (
             <TouchableOpacity
               onPress={() => router.back()}
-              style={styles.backButton}
+              style={[
+                styles.iconButton,
+                { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+              ]}
               activeOpacity={0.7}
               accessibilityLabel="Kembali"
             >
-              <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
+              <Ionicons name="arrow-back" size={20} color={palette.text} />
             </TouchableOpacity>
-          )}
+          ) : onOpenMenu ? (
+            <TouchableOpacity
+              onPress={onOpenMenu}
+              style={[
+                styles.iconButton,
+                { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+              ]}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Buka menu navigasi admin"
+            >
+              <Ionicons name="menu-outline" size={21} color={palette.text} />
+            </TouchableOpacity>
+          ) : null}
+
           <View style={styles.titleWrap}>
-            <Text style={styles.titleText}>{title}</Text>
-            {subtitle ? <Text style={styles.subtitleText}>{subtitle}</Text> : null}
+            <Text style={[styles.titleText, { color: palette.text }]} numberOfLines={1}>
+              {title}
+            </Text>
+            {subtitle ? (
+              <Text
+                style={[styles.subtitleText, { color: palette.textSecondary }]}
+                numberOfLines={1}
+              >
+                {subtitle}
+              </Text>
+            ) : null}
           </View>
         </View>
+
+        {rightAction ? <View style={styles.rightWrap}>{rightAction}</View> : null}
       </View>
     </View>
   );
@@ -57,16 +94,15 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
 
 const styles = StyleSheet.create({
   headerContainer: {
-    backgroundColor: '#0F172A',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingHorizontal: Spacing.three,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   leftGroup: {
     flexDirection: 'row',
@@ -74,11 +110,11 @@ const styles = StyleSheet.create({
     gap: 12,
     flex: 1,
   },
-  backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#1E293B',
+  iconButton: {
+    width: 38,
+    height: 38,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -86,14 +122,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   titleText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.4,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   subtitleText: {
-    fontSize: 12,
-    color: '#94A3B8',
-    marginTop: 2,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    marginTop: 1,
+  },
+  rightWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
 });

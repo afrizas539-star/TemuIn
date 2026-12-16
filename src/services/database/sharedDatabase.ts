@@ -1,5 +1,4 @@
-import { Platform } from 'react-native';
-
+import { apiService } from '../api/apiService';
 import { localStorage } from '../storage/localStorage';
 
 import { CampusItem, ClaimRequest, ClaimStatus, ItemStatus, LostItem, FoundItem } from '@/types';
@@ -13,10 +12,6 @@ import { CampusItem, ClaimRequest, ClaimStatus, ItemStatus, LostItem, FoundItem 
  * dengan sinkronisasi otomatis dan fallback cache offline.
  */
 
-// Host default backend server
-// Pada Android emulator: 10.0.2.2 mengarah ke host machine localhost
-const DEFAULT_HOST = Platform.OS === 'android' ? 'http://10.0.2.2:3001' : 'http://localhost:3001';
-
 export interface DatabaseState {
   items: CampusItem[];
   claims: ClaimRequest[];
@@ -26,7 +21,7 @@ export interface DatabaseState {
 export type DatabaseChangeListener = (state: DatabaseState) => void;
 
 class SharedDatabaseService {
-  private backendUrl: string = DEFAULT_HOST;
+  private backendUrl: string = apiService.getBaseUrl();
   private isOnline: boolean = false;
   private listeners: Set<DatabaseChangeListener> = new Set();
   private pollInterval: any = null;
@@ -96,6 +91,11 @@ class SharedDatabaseService {
    */
   public async checkBackendConnection(): Promise<boolean> {
     try {
+      const resolvedUrl = apiService.getBaseUrl();
+      if (resolvedUrl && resolvedUrl !== this.backendUrl) {
+        this.backendUrl = resolvedUrl;
+      }
+
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);
 

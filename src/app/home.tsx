@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   Modal,
   Platform,
   RefreshControl,
@@ -14,40 +13,38 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { DashboardLogo } from '@/components/DashboardLogo';
 import { ItemCard } from '@/components/ItemCard';
 import { DevProfiler } from '@/components/PerfMonitor';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { StatusBadge } from '@/components/StatusBadge';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
-import { Colors } from '@/constants/theme';
+import {
+  AppRadius,
+  Colors,
+  getDashboardLogoMetrics,
+  getHeaderTopPadding,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
 import { usePerfBeforeMode, useRenderCount } from '@/hooks/use-render-count';
 
-/**
- * HOME MAHASISWA — TEMUIN UNIVERSITAS MUHAMMADIYAH MALANG
- *
- * Komponen:
- * 1. Top Bar: Logo resmi TemuIn UMM + Judul + Universitas + Tombol Info Posko
- * 2. Sapaan Mahasiswa & Indikator Status Koneksi (Online / Menghubungkan / Server Tidak Tersedia / Offline)
- * 3. Banner Informasi Kampus UMM ("Temukan • Laporkan • Bertemu")
- * 4. Ringkasan Statistik Barang Kampus Real-time
- * 5. Akses Cepat (Shortcut): Lapor Kehilangan & Explore Temuan
- * 6. Status Laporan Milik Mahasiswa Sendiri
- * 7. Search Bar & Filter Kategori Horizontal
- * 8. Katalog Barang Kampus dengan Navigasi Detail Kartu
- * 9. Navigasi Bawah Terpadu (Home, Explore, Klaim, Bantuan)
- */
 export default function StudentHomeScreen() {
   useRenderCount('StudentHomeScreen');
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const logoMetrics = getDashboardLogoMetrics(width);
   const { user, isAuthenticated, role, isLoadingAuth } = useAuth();
   const { items, isLoading, refreshData, deleteItem } = useCampusData();
   const {
@@ -79,13 +76,9 @@ export default function StudentHomeScreen() {
     [setPreferredFilterType]
   );
 
-  // 06. RE-FETCH & Rubrik: Custom Async Function dengan .then(), .catch(), .finally()
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
     refreshData()
-      .then(() => {
-        // Data berhasil diperbarui dari API server
-      })
       .catch((err: Error) => {
         console.warn('[Home] Refresh error:', err.message);
       })
@@ -94,7 +87,68 @@ export default function StudentHomeScreen() {
       });
   }, [refreshData]);
 
-  // 05. DELETE & Error Handling: Batalkan/Hapus Laporan Milik Mahasiswa dengan .then() dan .catch()
+  const beforeMode = usePerfBeforeMode();
+
+  const computedData = useMemo(() => {
+    const myReportsList = items.filter(
+      (item) =>
+        item.type === 'lost' &&
+        (item.userId === user?.id ||
+          (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
+    );
+
+    const publicItemsList = items.filter((item) => {
+      if (item.type === 'found') return true;
+      return item.verificationStatus === 'Disetujui' || !item.verificationStatus;
+    });
+
+    const q = searchQuery.toLowerCase().trim();
+    const filtered = publicItemsList.filter((item) => {
+      const matchCategory =
+        selectedCategory === 'Semua' || item.category === selectedCategory;
+      const matchType = filterType === 'all' || item.type === filterType;
+      const matchSearch =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q) ||
+        item.faculty.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.status.toLowerCase().includes(q);
+      return matchCategory && matchType && matchSearch;
+    });
+
+    return {
+      myReports: myReportsList,
+      filteredItems: filtered,
+    };
+  }, [items, user, searchQuery, selectedCategory, filterType]);
+
+  const myReports = beforeMode
+    ? items.filter(
+        (item) =>
+          item.type === 'lost' &&
+          (item.userId === user?.id ||
+            (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
+      )
+    : computedData.myReports;
+  const filteredItems = beforeMode
+    ? items
+        .filter((item) => item.type === 'found' || item.verificationStatus === 'Disetujui' || !item.verificationStatus)
+        .filter((item) => {
+          const matchCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
+          const matchType = filterType === 'all' || item.type === filterType;
+          const q = searchQuery.toLowerCase().trim();
+          const matchSearch =
+            !q ||
+            item.title.toLowerCase().includes(q) ||
+            item.location.toLowerCase().includes(q) ||
+            item.faculty.toLowerCase().includes(q) ||
+            item.description.toLowerCase().includes(q) ||
+            item.status.toLowerCase().includes(q);
+          return matchCategory && matchType && matchSearch;
+        })
+    : computedData.filteredItems;
+
   const handleDeleteReport = (report: (typeof myReports)[0]) => {
     Alert.alert(
       'Hapus Laporan',
@@ -118,88 +172,6 @@ export default function StudentHomeScreen() {
     );
   };
 
-  const beforeMode = usePerfBeforeMode();
-
-  // Optimasi Task 02: useMemo untuk agregasi & filter pada StudentHomeScreen
-  // agar tidak menghitung ulang 5 array saat state UI lain (mis. modal posko) berubah.
-  const computedData = useMemo(() => {
-    const myReportsList = items.filter(
-      (item) =>
-        item.type === 'lost' &&
-        (item.userId === user?.id ||
-          (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
-    );
-
-    const publicItemsList = items.filter((item) => {
-      if (item.type === 'found') return true;
-      return item.verificationStatus === 'Disetujui' || !item.verificationStatus;
-    });
-
-    const foundCount = items.filter(
-      (i) => i.type === 'found' && (i.status === 'TERSEDIA' || i.status === 'Barang Ditemukan')
-    ).length;
-    const lostCount = items.filter((i) => i.type === 'lost').length;
-
-    const q = searchQuery.toLowerCase().trim();
-    const filtered = publicItemsList.filter((item) => {
-      const matchCategory =
-        selectedCategory === 'Semua' || item.category === selectedCategory;
-      const matchType = filterType === 'all' || item.type === filterType;
-      const matchSearch =
-        !q ||
-        item.title.toLowerCase().includes(q) ||
-        item.location.toLowerCase().includes(q) ||
-        item.faculty.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.status.toLowerCase().includes(q);
-      return matchCategory && matchType && matchSearch;
-    });
-
-    return {
-      myReports: myReportsList,
-      totalFoundCount: foundCount,
-      totalLostCount: lostCount,
-      myReportsCount: myReportsList.length,
-      filteredItems: filtered,
-    };
-  }, [items, user, searchQuery, selectedCategory, filterType]);
-
-  const myReports = beforeMode
-    ? items.filter(
-        (item) =>
-          item.type === 'lost' &&
-          (item.userId === user?.id ||
-            (user?.name && item.reporter?.toLowerCase().includes(user.name.toLowerCase())))
-      )
-    : computedData.myReports;
-  const totalFoundCount = beforeMode
-    ? items.filter(
-        (i) => i.type === 'found' && (i.status === 'TERSEDIA' || i.status === 'Barang Ditemukan')
-      ).length
-    : computedData.totalFoundCount;
-  const totalLostCount = beforeMode
-    ? items.filter((i) => i.type === 'lost').length
-    : computedData.totalLostCount;
-  const myReportsCount = beforeMode ? myReports.length : computedData.myReportsCount;
-  const filteredItems = beforeMode
-    ? items
-        .filter((item) => item.type === 'found' || item.verificationStatus === 'Disetujui' || !item.verificationStatus)
-        .filter((item) => {
-          const matchCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
-          const matchType = filterType === 'all' || item.type === filterType;
-          const q = searchQuery.toLowerCase().trim();
-          const matchSearch =
-            !q ||
-            item.title.toLowerCase().includes(q) ||
-            item.location.toLowerCase().includes(q) ||
-            item.faculty.toLowerCase().includes(q) ||
-            item.description.toLowerCase().includes(q) ||
-            item.status.toLowerCase().includes(q);
-          return matchCategory && matchType && matchSearch;
-        })
-    : computedData.filteredItems;
-
-  // Optimasi Task 02: useCallback untuk keyExtractor dan renderItem FlatList agar ItemCard ter-memo efektif
   const keyExtractor = useCallback((item: (typeof items)[0]) => item.id, []);
   const renderItemCard = useCallback(
     ({ item }: { item: (typeof items)[0] }) => (
@@ -211,98 +183,54 @@ export default function StudentHomeScreen() {
   );
 
   if (isLoadingAuth || !isAuthenticated || role !== 'student') {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   const renderHeader = () => (
     <View style={styles.headerContent}>
-      {/* 1. Sapaan Mahasiswa & Indikator Status Koneksi Compact */}
+      {/* Sapaan dengan Foto Profil & Status Koneksi */}
       <View style={styles.greetingRow}>
+        <ProfileAvatar
+          uri={user?.photo}
+          name={user?.name}
+          size={42}
+          onPress={() => router.push('/profile')}
+          accessibilityLabel="Buka profil saya"
+        />
         <View style={styles.greetingTextWrap}>
-          <Text style={[styles.greetingSub, { color: palette.textSecondary }]}>
-            Selamat Datang,
-          </Text>
           <Text style={[styles.greetingName, { color: palette.text }]} numberOfLines={1}>
-            {user?.name || 'Mahasiswa Kampus'}
+            Halo, {user?.name || 'Mahasiswa'}
           </Text>
-          <Text style={[styles.greetingMeta, { color: palette.primary }]} numberOfLines={1}>
-            {user?.nim ? `NIM: ${user.nim} • ` : ''}
-            {user?.faculty ? `${user.faculty} • ` : ''}
-            Universitas Muhammadiyah Malang
+          <Text style={[styles.greetingMeta, { color: palette.textSecondary }]} numberOfLines={1}>
+            {user?.nim ? `NIM ${user.nim}` : 'Mahasiswa UMM'}
+            {user?.faculty ? ` • ${user.faculty}` : ''}
           </Text>
         </View>
-
-        {/* Indikator Status Koneksi Compact di pojok kanan (Hanya pill, tanpa banner pemecah layout) */}
         <ConnectionStatus compact />
       </View>
 
-      {/* 3. Banner Utama TemuIn */}
-      <View style={styles.bannerContainer}>
-        <View style={styles.bannerDecorCircle} />
-        <View style={styles.bannerContent}>
-          <View style={styles.bannerBadge}>
-            <Ionicons name="sparkles" size={12} color="#FFFFFF" />
-            <Text style={styles.bannerBadgeText}>UNIVERSITAS MUHAMMADIYAH MALANG</Text>
-          </View>
-          <Text style={styles.bannerTitle}>Temukan • Laporkan • Bertemu</Text>
-          <Text style={styles.bannerDesc}>
-            Layanan resmi pelaporan barang hilang dan temuan untuk civitas akademika Universitas Muhammadiyah Malang.
+      {/* Aksi Utama Pelaporan */}
+      <View
+        style={[
+          styles.actionStrip,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+        ]}
+      >
+        <View style={styles.actionStripTextWrap}>
+          <Text style={[styles.actionStripTitle, { color: palette.text }]}>
+            Barang hilang di kampus?
           </Text>
-          <View style={styles.bannerBtnRow}>
-            <TouchableOpacity
-              style={styles.bannerActionBtn}
-              onPress={() => router.push('/report-lost')}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="add-circle" size={16} color="#0266B3" />
-              <Text style={styles.bannerActionBtnText}>Lapor Kehilangan</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={[styles.actionStripDesc, { color: palette.textSecondary }]}>
+            Cek daftar temuan hari ini atau buat laporan kehilangan ke posko.
+          </Text>
         </View>
-      </View>
-
-      {/* 4. Ringkasan Jumlah Barang & Laporan Kampus (Real Application Data) */}
-      <View style={styles.statsSummaryRow}>
         <TouchableOpacity
-          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
-          activeOpacity={0.7}
-          onPress={() => handleSelectFilterType('found')}
+          style={[styles.reportCtaBtn, { backgroundColor: palette.primary }]}
+          onPress={() => router.push('/report-lost')}
+          activeOpacity={0.85}
         >
-          <View style={[styles.statIconBadge, { backgroundColor: palette.successLight }]}>
-            <Ionicons name="archive" size={16} color={palette.success} />
-          </View>
-          <Text style={[styles.statNumber, { color: palette.text }]}>{totalFoundCount}</Text>
-          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Temuan Aktif</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
-          activeOpacity={0.7}
-          onPress={() => handleSelectFilterType('lost')}
-        >
-          <View style={[styles.statIconBadge, { backgroundColor: palette.dangerLight }]}>
-            <Ionicons name="alert-circle" size={16} color={palette.danger} />
-          </View>
-          <Text style={[styles.statNumber, { color: palette.text }]}>{totalLostCount}</Text>
-          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Laporan Hilang</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.statBox, { backgroundColor: palette.surface, borderColor: palette.border }]}
-          activeOpacity={0.7}
-          onPress={() => {
-            if (myReports.length > 0) {
-              handleSelectFilterType('lost');
-            } else {
-              router.push('/report-lost');
-            }
-          }}
-        >
-          <View style={[styles.statIconBadge, { backgroundColor: palette.primaryLight }]}>
-            <Ionicons name="newspaper" size={16} color={palette.primary} />
-          </View>
-          <Text style={[styles.statNumber, { color: palette.text }]}>{myReportsCount}</Text>
-          <Text style={[styles.statLabel, { color: palette.textSecondary }]}>Laporan Saya</Text>
+          <Ionicons name="add-circle-outline" size={16} color={palette.onPrimary} />
+          <Text style={[styles.reportCtaText, { color: palette.onPrimary }]}>Lapor</Text>
         </TouchableOpacity>
       </View>
 
@@ -315,14 +243,11 @@ export default function StudentHomeScreen() {
           ]}
         >
           <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionHeaderLeft}>
-              <Ionicons name="newspaper-outline" size={16} color={palette.primary} />
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Status Laporan Saya
-              </Text>
-            </View>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>
+              Status Laporan Saya
+            </Text>
             <Text style={[styles.reportCountText, { color: palette.textSecondary }]}>
-              {myReports.length} Laporan
+              {myReports.length} laporan
             </Text>
           </View>
 
@@ -337,7 +262,7 @@ export default function StudentHomeScreen() {
               <TouchableOpacity
                 style={styles.myReportMainTap}
                 onPress={() => router.push(`/item/${report.id}` as any)}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
                 <View style={styles.myReportHeader}>
                   <Text style={[styles.myReportTitle, { color: palette.text }]} numberOfLines={1}>
@@ -352,9 +277,12 @@ export default function StudentHomeScreen() {
                     size="small"
                   />
                 </View>
-                <Text style={[styles.myReportMeta, { color: palette.textSecondary }]}>
-                  📍 {report.location} • {report.date}
-                </Text>
+                <View style={styles.myReportMetaRow}>
+                  <Ionicons name="location-outline" size={12} color={palette.textSecondary} />
+                  <Text style={[styles.myReportMeta, { color: palette.textSecondary }]} numberOfLines={1}>
+                    {report.location} • {report.date}
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -364,22 +292,32 @@ export default function StudentHomeScreen() {
                 activeOpacity={0.7}
                 accessibilityLabel="Hapus laporan"
               >
-                <Ionicons name="trash-outline" size={15} color="#B4532A" />
+                <Ionicons name="trash-outline" size={16} color={palette.danger} />
               </TouchableOpacity>
 
               {report.verificationStatus === 'Menunggu Verifikasi' && (
-                <View style={styles.reportVerificationNotice}>
-                  <Ionicons name="time" size={13} color="#B45309" />
-                  <Text style={styles.reportVerificationText}>
-                    Menunggu verifikasi admin sebelum diterbitkan ke katalog publik.
+                <View
+                  style={[
+                    styles.reportNotice,
+                    { backgroundColor: palette.warningLight, borderColor: palette.border },
+                  ]}
+                >
+                  <Ionicons name="time-outline" size={13} color={palette.warning} />
+                  <Text style={[styles.reportNoticeText, { color: palette.warning }]}>
+                    Menunggu verifikasi petugas sebelum tampil di katalog publik.
                   </Text>
                 </View>
               )}
               {report.status === 'BARANG DITEMUKAN' && (
-                <View style={styles.reportFoundNotice}>
-                  <Ionicons name="checkmark-circle" size={14} color="#1D4ED8" />
-                  <Text style={styles.reportFoundText}>
-                    Barang Anda telah ditemukan oleh petugas! Silakan hubungi posko keamanan.
+                <View
+                  style={[
+                    styles.reportNotice,
+                    { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                  ]}
+                >
+                  <Ionicons name="checkmark-circle-outline" size={14} color={palette.primary} />
+                  <Text style={[styles.reportNoticeText, { color: palette.primary }]}>
+                    Barang ditemukan petugas. Ketuk untuk melihat detail dan ajukan klaim.
                   </Text>
                 </View>
               )}
@@ -388,7 +326,7 @@ export default function StudentHomeScreen() {
         </View>
       )}
 
-      {/* 7. Search Bar & Horizontal Category Filter */}
+      {/* Search Bar & Category Filter */}
       <View style={styles.searchSection}>
         <View
           style={[
@@ -396,10 +334,10 @@ export default function StudentHomeScreen() {
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
-          <Ionicons name="search" size={18} color={palette.textSecondary} style={styles.searchIcon} />
+          <Ionicons name="search-outline" size={18} color={palette.textSecondary} style={styles.searchIcon} />
           <TextInput
             style={[styles.searchInput, { color: palette.text }]}
-            placeholder="Cari nama barang, gedung, fakultas..."
+            placeholder="Cari barang, lokasi, atau fakultas..."
             placeholderTextColor={palette.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -429,12 +367,12 @@ export default function StudentHomeScreen() {
                   },
                 ]}
                 onPress={() => handleSelectCategory(cat)}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
                 <Text
                   style={[
                     styles.categoryChipText,
-                    { color: isActive ? '#FFFFFF' : palette.textSecondary },
+                    { color: isActive ? palette.onPrimary : palette.textSecondary },
                   ]}
                 >
                   {cat}
@@ -445,67 +383,45 @@ export default function StudentHomeScreen() {
         />
       </View>
 
-      {/* 8. List Header & Filter Toggle */}
+      {/* List Header & Type Toggle */}
       <View style={styles.listHeaderRow}>
         <View style={styles.listHeaderLeft}>
-          <Text style={[styles.listTitle, { color: palette.text }]}>Katalog Barang Kampus</Text>
+          <Text style={[styles.listTitle, { color: palette.text }]}>Katalog Barang</Text>
           <Text style={[styles.listSubtitle, { color: palette.textSecondary }]}>
-            Menampilkan {filteredItems.length} barang tercatat
+            {filteredItems.length} barang tercatat
           </Text>
         </View>
 
-        <View style={[styles.typeToggle, { backgroundColor: palette.surfaceMuted }]}>
-          <TouchableOpacity
-            style={[
-              styles.toggleBtn,
-              filterType === 'all' && { backgroundColor: palette.surface },
-            ]}
-            onPress={() => handleSelectFilterType('all')}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                { color: filterType === 'all' ? palette.text : palette.textSecondary },
-                filterType === 'all' && styles.toggleTextActive,
-              ]}
-            >
-              Semua
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.toggleBtn,
-              filterType === 'found' && { backgroundColor: palette.surface },
-            ]}
-            onPress={() => handleSelectFilterType('found')}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                { color: filterType === 'found' ? palette.text : palette.textSecondary },
-                filterType === 'found' && styles.toggleTextActive,
-              ]}
-            >
-              Temuan
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.toggleBtn,
-              filterType === 'lost' && { backgroundColor: palette.surface },
-            ]}
-            onPress={() => handleSelectFilterType('lost')}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                { color: filterType === 'lost' ? palette.text : palette.textSecondary },
-                filterType === 'lost' && styles.toggleTextActive,
-              ]}
-            >
-              Hilang
-            </Text>
-          </TouchableOpacity>
+        <View
+          style={[
+            styles.typeToggle,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
+        >
+          {(['all', 'found', 'lost'] as const).map((typeKey) => {
+            const label = typeKey === 'all' ? 'Semua' : typeKey === 'found' ? 'Temuan' : 'Hilang';
+            const active = filterType === typeKey;
+            return (
+              <TouchableOpacity
+                key={typeKey}
+                style={[
+                  styles.toggleBtn,
+                  active && { backgroundColor: palette.surface },
+                ]}
+                onPress={() => handleSelectFilterType(typeKey)}
+              >
+                <Text
+                  style={[
+                    styles.toggleText,
+                    { color: active ? palette.text : palette.textSecondary },
+                    active && styles.toggleTextActive,
+                  ]}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
     </View>
@@ -514,139 +430,160 @@ export default function StudentHomeScreen() {
   return (
     <DevProfiler id="StudentHomeScreen">
       <View style={[styles.container, { backgroundColor: palette.background }]}>
-      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
+        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      {/* Top Navbar dengan Logo TemuIn Resmi */}
-      <View
-        style={[
-          styles.topBar,
-          {
-            backgroundColor: palette.surface,
-            borderBottomColor: palette.border,
-            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
-          },
-        ]}
-      >
-        <View style={styles.brandRow}>
-          <View
-            style={[
-              styles.logoBadge,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Image
-              source={require('@/assets/images/logo-temuin.png')}
-              style={styles.topLogoImage}
-              resizeMode="contain"
-            />
+        {/* Top Bar */}
+        <View
+          style={[
+            styles.topBar,
+            {
+              backgroundColor: palette.surface,
+              borderBottomColor: palette.border,
+              paddingTop: getHeaderTopPadding(insets.top),
+            },
+          ]}
+        >
+          <View style={[styles.brandRow, { gap: logoMetrics.gap }]}>
+            <DashboardLogo screenWidth={width} />
+            <View style={styles.brandInfoWrap}>
+              <Text style={[styles.brandName, { color: palette.text }]} numberOfLines={1}>
+                TemuIn
+              </Text>
+              <Text style={[styles.brandTagline, { color: palette.textSecondary }]} numberOfLines={1}>
+                Lost & Found Kampus UMM
+              </Text>
+            </View>
           </View>
-          <View style={styles.brandInfoWrap}>
-            <Text style={[styles.brandName, { color: palette.text }]}>
-              Temu<Text style={styles.brandHighlight}>In</Text>
-            </Text>
-            <Text style={[styles.brandTagline, { color: palette.textSecondary }]} numberOfLines={1}>
-              Universitas Muhammadiyah Malang
-            </Text>
-          </View>
-        </View>
 
-        <View style={styles.topRightActions}>
           <TouchableOpacity
-            style={[styles.poskoBtn, { backgroundColor: palette.surfaceMuted }]}
+            style={[
+              styles.poskoBtn,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
             onPress={() => setShowPoskoModal(true)}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
             accessibilityRole="button"
             accessibilityLabel="Buka informasi posko keamanan kampus"
           >
-            <Ionicons name="shield-checkmark-outline" size={18} color={palette.text} />
+            <Ionicons name="information-circle-outline" size={19} color={palette.text} />
           </TouchableOpacity>
         </View>
-      </View>
 
-      {/* List Katalog Barang */}
-      <FlatList
-        data={filteredItems}
-        keyExtractor={beforeMode ? (item) => item.id : keyExtractor}
-        ListHeaderComponent={renderHeader}
-        initialNumToRender={beforeMode ? 10 : 6}
-        maxToRenderPerBatch={beforeMode ? 10 : 6}
-        windowSize={beforeMode ? 21 : 5}
-        removeClippedSubviews={!beforeMode && Platform.OS === 'android'}
-        contentContainerStyle={[
-          styles.listContainer,
-          {
-            paddingBottom: Math.max(insets.bottom + 85, 110),
-          },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            colors={['#2563EB']}
-          />
-        }
-        renderItem={
-          beforeMode
-            ? ({ item }) => (
-                <View style={styles.cardItemWrapper}>
-                  <ItemCard item={item} />
-                </View>
-              )
-            : renderItemCard
-        }
-        ListEmptyComponent={
-          isLoading ? (
-            <View style={styles.loadingWrap}>
-              <ActivityIndicator size="large" color="#0266B3" />
-              <Text style={styles.loadingText}>Memuat data barang dari server...</Text>
-            </View>
-          ) : (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="search-outline" size={44} color="#94A3B8" />
-              <Text style={styles.emptyTitle}>Tidak ada barang yang cocok</Text>
-              <Text style={styles.emptyDesc}>
-                {searchQuery
-                  ? `Tidak ada hasil untuk pencarian "${searchQuery}". Coba kata kunci lain atau reset filter.`
-                  : 'Belum ada barang pada kategori ini. Silakan pilih kategori atau filter lain.'}
-              </Text>
-            </View>
-          )
-        }
-      />
+        <FlatList
+          data={filteredItems}
+          keyExtractor={beforeMode ? (item) => item.id : keyExtractor}
+          ListHeaderComponent={renderHeader}
+          initialNumToRender={beforeMode ? 10 : 6}
+          maxToRenderPerBatch={beforeMode ? 10 : 6}
+          windowSize={beforeMode ? 21 : 5}
+          removeClippedSubviews={!beforeMode && Platform.OS === 'android'}
+          contentContainerStyle={[
+            styles.listContainer,
+            { paddingBottom: Math.max(insets.bottom + 85, 110) },
+          ]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[palette.primary]}
+              tintColor={palette.primary}
+            />
+          }
+          renderItem={
+            beforeMode
+              ? ({ item }) => (
+                  <View style={styles.cardItemWrapper}>
+                    <ItemCard item={item} />
+                  </View>
+                )
+              : renderItemCard
+          }
+          ListEmptyComponent={
+            isLoading ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator size="large" color={palette.primary} />
+                <Text style={[styles.loadingText, { color: palette.textSecondary }]}>
+                  Memuat data barang dari server...
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="search-outline" size={40} color={palette.textMuted} />
+                <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                  Tidak ada barang yang cocok
+                </Text>
+                <Text style={[styles.emptyDesc, { color: palette.textSecondary }]}>
+                  {searchQuery
+                    ? `Tidak ada hasil untuk "${searchQuery}". Coba kata kunci lain atau ubah filter.`
+                    : 'Belum ada laporan pada kategori ini.'}
+                </Text>
+              </View>
+            )
+          }
+        />
 
-      {/* Bottom Navigation */}
-      <StudentBottomNav activeTab="home" />
+        <StudentBottomNav activeTab="home" />
 
-      {/* Modal Posko Keamanan */}
-      <Modal visible={showPoskoModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Ionicons name="shield-checkmark" size={24} color="#2563EB" />
-              <Text style={styles.modalTitle}>Posko Lost & Found Kampus</Text>
-            </View>
-            <Text style={styles.modalDesc}>
-              Untuk verifikasi fisik dan serah terima barang temuan, silakan datangi posko resmi:
-            </Text>
-            <View style={styles.poskoRow}>
-              <Text style={styles.poskoItemTitle}>📍 Posko Keamanan Pusat</Text>
-              <Text style={styles.poskoItemSub}>Gedung Rektorat Lantai 1 (24 Jam)</Text>
-            </View>
-            <View style={styles.poskoRow}>
-              <Text style={styles.poskoItemTitle}>📍 Resepsionis Perpustakaan</Text>
-              <Text style={styles.poskoItemSub}>Lantai 2 Meja Informasi Utama</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.modalCloseBtn}
-              onPress={() => setShowPoskoModal(false)}
+        {/* Modal Posko Keamanan */}
+        <Modal
+          visible={showPoskoModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowPoskoModal(false)}
+        >
+          <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
             >
-              <Text style={styles.modalCloseText}>Tutup</Text>
-            </TouchableOpacity>
+              <View style={styles.modalHeader}>
+                <Ionicons name="shield-checkmark-outline" size={22} color={palette.primary} />
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  Posko Lost & Found UMM
+                </Text>
+              </View>
+              <Text style={[styles.modalDesc, { color: palette.textSecondary }]}>
+                Serah terima fisik dan verifikasi KTM dilakukan di posko resmi kampus:
+              </Text>
+              <View
+                style={[
+                  styles.poskoRow,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Text style={[styles.poskoItemTitle, { color: palette.text }]}>
+                  Posko Keamanan Pusat
+                </Text>
+                <Text style={[styles.poskoItemSub, { color: palette.textSecondary }]}>
+                  Gedung Rektorat Lantai 1 (24 Jam)
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.poskoRow,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Text style={[styles.poskoItemTitle, { color: palette.text }]}>
+                  Resepsionis Perpustakaan Pusat
+                </Text>
+                <Text style={[styles.poskoItemSub, { color: palette.textSecondary }]}>
+                  Lantai 2 Meja Informasi Utama
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.modalCloseBtn, { backgroundColor: palette.primary }]}
+                onPress={() => setShowPoskoModal(false)}
+              >
+                <Text style={[styles.modalCloseText, { color: palette.onPrimary }]}>Tutup</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        </View>
-      </Modal>
-    </View>
+        </Modal>
+      </View>
     </DevProfiler>
   );
 }
@@ -654,66 +591,37 @@ export default function StudentHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.three,
     paddingBottom: 12,
-    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
     flex: 1,
     marginRight: 10,
-  },
-  logoBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 2,
-    overflow: 'hidden',
-  },
-  topLogoImage: {
-    width: '100%',
-    height: '100%',
   },
   brandInfoWrap: {
     flex: 1,
   },
   brandName: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  brandHighlight: {
-    color: '#F58220',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   brandTagline: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '600',
-  },
-  topRightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    fontSize: Typography.size.caption - 1,
+    fontWeight: '500',
   },
   poskoBtn: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -721,186 +629,85 @@ const styles = StyleSheet.create({
     paddingBottom: 110,
   },
   headerContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
   },
   greetingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-    minHeight: 46,
+    marginBottom: Spacing.three - 4,
+    gap: 8,
   },
   greetingTextWrap: {
     flex: 1,
-    paddingRight: 10,
-  },
-  greetingSub: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
   },
   greetingName: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  greetingMeta: {
-    fontSize: 11,
-    color: '#2563EB',
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  connectionAlertWrap: {
-    marginBottom: 12,
-    width: '100%',
-  },
-  bannerContainer: {
-    backgroundColor: '#1E3A8A',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  bannerDecorCircle: {
-    position: 'absolute',
-    top: -40,
-    right: -40,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#2563EB',
-    opacity: 0.35,
-  },
-  bannerContent: {
-    position: 'relative',
-    zIndex: 1,
-  },
-  bannerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginBottom: 8,
-  },
-  bannerBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  bannerTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    marginBottom: 6,
-    lineHeight: 22,
-  },
-  bannerDesc: {
-    fontSize: 11,
-    color: '#DBEAFE',
-    lineHeight: 16,
-    marginBottom: 12,
-  },
-  bannerBtnRow: {
-    flexDirection: 'row',
-  },
-  bannerActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  bannerActionBtnText: {
-    color: '#0266B3',
-    fontSize: 12,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
     fontWeight: '700',
   },
-
-  // Stats Summary
-  statsSummaryRow: {
+  greetingMeta: {
+    fontSize: Typography.size.caption,
+    marginTop: 2,
+  },
+  actionStrip: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.three - 2,
+    marginBottom: Spacing.three - 4,
   },
-  statBox: {
+  actionStripTextWrap: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 10,
+  },
+  actionStripTitle: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
+  },
+  actionStripDesc: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    marginTop: 2,
+  },
+  reportCtaBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
-    elevation: 1,
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: AppRadius.small,
   },
-  statIconBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
+  reportCtaText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
-  statNumber: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  statLabel: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '600',
-    marginTop: 1,
-  },
-
-  // Laporan Saya
   myReportsSection: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three - 4,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14,
+    marginBottom: Spacing.three - 2,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
-  },
-  sectionHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    marginBottom: Spacing.two,
   },
   sectionTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   reportCountText: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
   myReportCard: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     padding: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     marginTop: 6,
     position: 'relative',
   },
@@ -918,141 +725,106 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 4,
+    gap: 8,
   },
   myReportTitle: {
-    fontSize: 12,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
     flex: 1,
-    marginRight: 8,
   },
-  myReportMeta: {
-    fontSize: 10,
-    color: '#64748B',
-  },
-  reportVerificationNotice: {
+  myReportMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#FEF3C7',
-    padding: 6,
-    borderRadius: 6,
-    marginTop: 6,
+    gap: 4,
   },
-  reportVerificationText: {
-    fontSize: 10,
-    color: '#92400E',
+  myReportMeta: {
+    fontSize: Typography.size.caption - 1,
+    flex: 1,
+  },
+  reportNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginTop: 8,
+  },
+  reportNoticeText: {
+    fontSize: Typography.size.caption - 1,
     fontWeight: '600',
     flex: 1,
   },
-  reportFoundNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#EFF6FF',
-    padding: 6,
-    borderRadius: 6,
-    marginTop: 6,
-  },
-  reportFoundText: {
-    fontSize: 10,
-    color: '#1E40AF',
-    fontWeight: '700',
-    flex: 1,
-  },
-
-  // Search & Filters
   searchSection: {
-    marginBottom: 12,
+    marginBottom: Spacing.three - 4,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    height: 42,
-    marginBottom: 8,
+    borderRadius: AppRadius.small,
+    paddingHorizontal: 12,
+    height: 44,
+    marginBottom: Spacing.two,
   },
   searchIcon: {
-    marginRight: 6,
+    marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 12,
-    color: '#0F172A',
+    fontSize: Typography.size.body,
+    paddingVertical: 0,
   },
   categoryScroll: {
     gap: 6,
   },
   categoryChip: {
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 7,
-  },
-  categoryChipActive: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
   },
   categoryChipText: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
-  categoryChipTextActive: {
-    color: '#FFFFFF',
-  },
-
-  // List Header
   listHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: Spacing.two,
+    gap: 8,
   },
   listHeaderLeft: {
     flex: 1,
   },
   listTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   listSubtitle: {
-    fontSize: 10,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
   },
   typeToggle: {
     flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     padding: 2,
   },
   toggleBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  toggleBtnActive: {
-    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: AppRadius.small - 2,
   },
   toggleText: {
-    fontSize: 10,
+    fontSize: Typography.size.caption - 1,
     fontWeight: '600',
-    color: '#64748B',
   },
   toggleTextActive: {
-    color: '#0F172A',
     fontWeight: '700',
   },
-
   cardItemWrapper: {
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.three,
   },
   loadingWrap: {
     alignItems: 'center',
@@ -1061,8 +833,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   loadingText: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     fontWeight: '500',
   },
   emptyContainer: {
@@ -1072,77 +843,66 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   emptyTitle: {
-    fontSize: 14,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#334155',
-    marginTop: 8,
+    marginTop: 10,
   },
   emptyDesc: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     textAlign: 'center',
     marginTop: 4,
-    lineHeight: 16,
+    lineHeight: Typography.lineHeight.caption,
   },
-
-  // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: Spacing.three,
   },
   modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.three + 4,
     width: '100%',
     maxWidth: 400,
   },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: 10,
+    gap: 8,
+    marginBottom: Spacing.two,
   },
   modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   modalDesc: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 14,
-    lineHeight: 17,
+    fontSize: Typography.size.caption,
+    marginBottom: Spacing.three - 2,
+    lineHeight: Typography.lineHeight.caption,
   },
   poskoRow: {
-    backgroundColor: '#F8FAFC',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 8,
+    padding: 12,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginBottom: Spacing.two,
   },
   poskoItemTitle: {
-    fontSize: 12,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
   },
   poskoItemSub: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     marginTop: 2,
   },
   modalCloseBtn: {
-    backgroundColor: '#2563EB',
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: AppRadius.small,
     alignItems: 'center',
-    marginTop: 10,
+    marginTop: Spacing.two,
   },
   modalCloseText: {
-    color: '#FFFFFF',
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: Typography.size.body,
   },
 });

@@ -5,7 +5,6 @@ import React, { useState } from 'react';
 import {
   Alert,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,12 +14,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
+import { InteractiveCampusMapModal } from '@/components/InteractiveCampusMapModal';
 import { SafeImage } from '@/components/SafeImage';
 import { StatusBadge } from '@/components/StatusBadge';
+import { isValidCoordinate } from '@/constants/campusBoundary';
 import { STATUS_COLORS } from '@/constants/initialData';
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
 import { useNetwork } from '@/context/NetworkContext';
+import { useTheme } from '@/hooks/use-theme';
 import { AppApiError } from '@/services/api/httpErrors';
 import { ItemStatus } from '@/types';
 
@@ -28,11 +32,14 @@ export default function ItemDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const { getItemById, updateItemStatus, deleteItem } = useCampusData();
   const { isAdminAuthenticated } = useAuth();
   const { connectionState } = useNetwork();
 
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [showMapPreview, setShowMapPreview] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
 
   const item = getItemById(id as string);
@@ -50,18 +57,18 @@ export default function ItemDetailScreen() {
           });
 
     return (
-      <View style={[styles.container, styles.center, { padding: 24 }]}>
-        <StatusBar style="dark" />
+      <View style={[styles.container, styles.center, { backgroundColor: palette.background, padding: 24 }]}>
+        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
         <ApiErrorMessage
           error={errorToDisplay}
           onRetry={() => router.replace('/explore')}
           containerStyle={{ width: '100%' }}
         />
         <TouchableOpacity
-          style={styles.backBtn}
+          style={[styles.backBtn, { backgroundColor: palette.primary }]}
           onPress={() => router.back()}
         >
-          <Text style={styles.backBtnText}>Kembali ke Katalog</Text>
+          <Text style={[styles.backBtnText, { color: palette.onPrimary }]}>Kembali ke Katalog</Text>
         </TouchableOpacity>
       </View>
     );
@@ -79,8 +86,6 @@ export default function ItemDetailScreen() {
     item.type === 'found' && !DONE_STATUSES.includes(item.status as string);
   const isUserAdmin = Boolean(isAdminAuthenticated);
 
-
-  // PRIORITAS 8: Status Barang Hilang dan Temuan Dipisah
   const LOST_STATUSES: ItemStatus[] = [
     'DALAM PENCARIAN',
     'BARANG DITEMUKAN',
@@ -126,33 +131,36 @@ export default function ItemDetailScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
       <StatusBar style="light" />
 
-      {/* Floating Back Button & Admin Badge */}
+      {/* Floating Back Button & Admin Action */}
       <View
         style={[
           styles.floatingHeader,
-          {
-            top: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
-          },
+          { top: getHeaderTopPadding(insets.top) },
         ]}
       >
         <TouchableOpacity
           onPress={() => router.back()}
-          style={styles.floatingCircleBtn}
+          style={[
+            styles.floatingCircleBtn,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
           activeOpacity={0.8}
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons name="arrow-back" size={20} color={palette.text} />
         </TouchableOpacity>
 
         {isAdminAuthenticated && (
           <TouchableOpacity
-            style={styles.adminActionPill}
+            style={[styles.adminActionPill, { backgroundColor: palette.primary }]}
             onPress={() => setShowStatusModal(true)}
           >
-            <Ionicons name="construct" size={14} color="#FFFFFF" />
-            <Text style={styles.adminActionPillText}>Ubah Status</Text>
+            <Ionicons name="swap-horizontal" size={14} color={palette.onPrimary} />
+            <Text style={[styles.adminActionPillText, { color: palette.onPrimary }]}>
+              Ubah Status
+            </Text>
           </TouchableOpacity>
         )}
       </View>
@@ -161,8 +169,7 @@ export default function ItemDetailScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Full Image */}
-        <View style={styles.imageContainer}>
+        <View style={[styles.imageContainer, { backgroundColor: palette.surfaceMuted }]}>
           <SafeImage
             uri={item.image}
             fallbackType={item.type}
@@ -172,131 +179,189 @@ export default function ItemDetailScreen() {
           <View
             style={[
               styles.typeBadgeOverlay,
-              { backgroundColor: isLost ? '#DC2626' : '#16A34A' },
+              { backgroundColor: isLost ? palette.danger : palette.success },
             ]}
           >
-            <Text style={styles.typeBadgeText}>
+            <Text style={[styles.typeBadgeText, { color: palette.onPrimary }]}>
               {isLost ? 'BARANG HILANG' : 'BARANG TEMUAN'}
             </Text>
           </View>
         </View>
 
-        {/* Content Body */}
-        <View style={styles.body}>
-          {/* Status & Category */}
+        <View
+          style={[
+            styles.body,
+            { backgroundColor: palette.surface, borderTopColor: palette.border },
+          ]}
+        >
+          <ApiErrorMessage error={actionError} onDismiss={() => setActionError(null)} />
+
           <View style={styles.statusCategoryRow}>
             <StatusBadge status={item.status} size="medium" />
-            <Text style={styles.categoryBadge}>{item.category}</Text>
+            <Text
+              style={[
+                styles.categoryBadge,
+                {
+                  color: palette.textSecondary,
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              {item.category}
+            </Text>
           </View>
 
-          {/* Title */}
-          <Text style={styles.title}>{item.title}</Text>
+          <Text style={[styles.title, { color: palette.text }]}>{item.title}</Text>
 
-          {/* Info Table */}
-          <View style={styles.infoCard}>
+          <View
+            style={[
+              styles.infoCard,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
+          >
             <View style={styles.infoRow}>
-              <View style={styles.infoIconBox}>
-                <Ionicons name="business" size={16} color="#2563EB" />
-              </View>
+              <Ionicons name="business-outline" size={18} color={palette.primary} />
               <View style={styles.infoTextBox}>
-                <Text style={styles.infoLabel}>Lingkup Fakultas / Unit</Text>
-                <Text style={styles.infoValue}>{item.faculty}</Text>
+                <Text style={[styles.infoLabel, { color: palette.textSecondary }]}>
+                  Lingkup Fakultas / Unit
+                </Text>
+                <Text style={[styles.infoValue, { color: palette.text }]}>{item.faculty}</Text>
               </View>
             </View>
 
-            <View style={styles.infoDivider} />
+            <View style={[styles.infoDivider, { backgroundColor: palette.borderMuted }]} />
 
             <View style={styles.infoRow}>
-              <View style={styles.infoIconBox}>
-                <Ionicons name="location" size={16} color="#DC2626" />
-              </View>
+              <Ionicons name="location-outline" size={18} color={palette.danger} />
               <View style={styles.infoTextBox}>
-                <Text style={styles.infoLabel}>Lokasi Kejadian / Ditemukan</Text>
-                <Text style={styles.infoValue}>{item.location}</Text>
-                {item.locationDetail && (
-                  <View style={{ marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Ionicons name="shield-checkmark" size={13} color="#15803D" />
-                    <Text style={{ fontSize: 11, color: '#15803D', fontWeight: '600' }}>
-                      Kampus III UMM ({item.locationDetail.latitude.toFixed(5)}, {item.locationDetail.longitude.toFixed(5)})
+                <Text style={[styles.infoLabel, { color: palette.textSecondary }]}>
+                  Lokasi Kejadian / Ditemukan
+                </Text>
+                <Text style={[styles.infoValue, { color: palette.text }]}>{item.location}</Text>
+                {item.locationDetail && isValidCoordinate(item.locationDetail) && (
+                  <TouchableOpacity
+                    style={styles.coordRow}
+                    onPress={() => setShowMapPreview(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons name="map-outline" size={14} color={palette.primary} />
+                    <Text style={[styles.coordText, { color: palette.primary }]}>
+                      Lihat Titik Peta ({item.locationDetail.latitude.toFixed(5)},{' '}
+                      {item.locationDetail.longitude.toFixed(5)})
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 )}
               </View>
             </View>
 
-            <View style={styles.infoDivider} />
+            <View style={[styles.infoDivider, { backgroundColor: palette.borderMuted }]} />
 
             <View style={styles.infoRow}>
-              <View style={styles.infoIconBox}>
-                <Ionicons name="time" size={16} color="#059669" />
-              </View>
+              <Ionicons name="time-outline" size={18} color={palette.success} />
               <View style={styles.infoTextBox}>
-                <Text style={styles.infoLabel}>Waktu Kejadian</Text>
-                <Text style={styles.infoValue}>{item.date}</Text>
+                <Text style={[styles.infoLabel, { color: palette.textSecondary }]}>
+                  Waktu Kejadian
+                </Text>
+                <Text style={[styles.infoValue, { color: palette.text }]}>{item.date}</Text>
               </View>
             </View>
 
-            <View style={styles.infoDivider} />
+            <View style={[styles.infoDivider, { backgroundColor: palette.borderMuted }]} />
 
             <View style={styles.infoRow}>
-              <View style={styles.infoIconBox}>
-                <Ionicons name="shield-checkmark" size={16} color="#D97706" />
-              </View>
+              <Ionicons name="person-outline" size={18} color={palette.warning} />
               <View style={styles.infoTextBox}>
-                <Text style={styles.infoLabel}>Pelapor / Penanggung Jawab</Text>
-                <Text style={styles.infoValue}>{item.reporter}</Text>
+                <Text style={[styles.infoLabel, { color: palette.textSecondary }]}>
+                  Pelapor / Penanggung Jawab
+                </Text>
+                <Text style={[styles.infoValue, { color: palette.text }]}>{item.reporter}</Text>
               </View>
             </View>
           </View>
 
-          {/* Description */}
-          <Text style={styles.sectionTitle}>Deskripsi & Ciri Khusus</Text>
-          <View style={styles.descriptionBox}>
-            <Text style={styles.descriptionText}>{item.description}</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            Deskripsi & Ciri Khusus
+          </Text>
+          <View
+            style={[
+              styles.descriptionBox,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.descriptionText, { color: palette.text }]}>
+              {item.description}
+            </Text>
           </View>
 
           {item.reward && (
-            <View style={styles.rewardCard}>
-              <Ionicons name="gift" size={20} color="#D97706" />
+            <View
+              style={[
+                styles.rewardCard,
+                { backgroundColor: palette.warningLight, borderColor: palette.warning },
+              ]}
+            >
+              <Ionicons name="gift-outline" size={18} color={palette.warning} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.rewardTitle}>Imbalan dari Pelapor</Text>
-                <Text style={styles.rewardValue}>{item.reward}</Text>
+                <Text style={[styles.rewardTitle, { color: palette.warning }]}>
+                  Imbalan dari Pelapor
+                </Text>
+                <Text style={[styles.rewardValue, { color: palette.text }]}>{item.reward}</Text>
               </View>
             </View>
           )}
 
-          {/* SOP Pengambilan Barang Card */}
-          <View style={styles.sopPickupCard}>
-            <Ionicons name="shield-checkmark" size={20} color="#2563EB" />
+          <View
+            style={[
+              styles.sopPickupCard,
+              { backgroundColor: palette.primaryLight, borderColor: palette.border },
+            ]}
+          >
+            <Ionicons name="shield-checkmark-outline" size={18} color={palette.primary} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.sopPickupTitle}>Prosedur Klaim & Pengambilan Barang</Text>
-              <Text style={styles.sopPickupText}>
+              <Text style={[styles.sopPickupTitle, { color: palette.text }]}>
+                Prosedur Klaim & Pengambilan
+              </Text>
+              <Text style={[styles.sopPickupText, { color: palette.textSecondary }]}>
                 {item.type === 'found'
-                  ? 'Jika barang temuan ini milik Anda, silakan ajukan klaim melalui tombol di bawah dengan melampirkan foto KTM dan ciri khusus barang. Setelah diverifikasi oleh petugas, Anda dapat mengambil barang fisik di Posko Keamanan Kampus.'
-                  : 'Laporan kehilangan ini sedang dalam penanganan petugas keamanan kampus. Jika Anda menemukan barang yang sesuai, segera hubungi posko keamanan.'}
+                  ? 'Ajukan klaim lewat tombol di bawah dengan melampirkan foto KTM dan ciri khusus barang. Pengambilan dilakukan di Posko Keamanan Kampus.'
+                  : 'Laporan kehilangan sedang dipantau petugas posko. Hubungi posko keamanan jika Anda menemukan barang yang sesuai.'}
               </Text>
             </View>
           </View>
 
-          {/* Admin Tools If Logged In */}
           {isAdminAuthenticated && (
-            <View style={styles.adminActionCard}>
-              <Text style={styles.adminActionTitle}>Menu Pengelola (Admin)</Text>
+            <View
+              style={[
+                styles.adminActionCard,
+                { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+              ]}
+            >
+              <Text style={[styles.adminActionTitle, { color: palette.text }]}>
+                Menu Pengelola (Admin)
+              </Text>
               <View style={styles.adminActionBtnRow}>
                 <TouchableOpacity
-                  style={styles.adminStatusBtn}
+                  style={[styles.adminStatusBtn, { backgroundColor: palette.primary }]}
                   onPress={() => setShowStatusModal(true)}
                 >
-                  <Ionicons name="swap-horizontal" size={16} color="#FFFFFF" />
-                  <Text style={styles.adminStatusBtnText}>Ubah Status</Text>
+                  <Ionicons name="swap-horizontal" size={16} color={palette.onPrimary} />
+                  <Text style={[styles.adminStatusBtnText, { color: palette.onPrimary }]}>
+                    Ubah Status
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.adminDeleteBtn}
+                  style={[
+                    styles.adminDeleteBtn,
+                    { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+                  ]}
                   onPress={handleDeleteItem}
                 >
-                  <Ionicons name="trash-outline" size={16} color="#DC2626" />
-                  <Text style={styles.adminDeleteBtnText}>Hapus Data</Text>
+                  <Ionicons name="trash-outline" size={16} color={palette.danger} />
+                  <Text style={[styles.adminDeleteBtnText, { color: palette.danger }]}>
+                    Hapus Data
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -309,12 +374,17 @@ export default function ItemDetailScreen() {
         style={[
           styles.bottomActionBar,
           {
+            backgroundColor: palette.surface,
+            borderTopColor: palette.border,
             paddingBottom: Math.max(insets.bottom, 12),
           },
         ]}
       >
         <TouchableOpacity
-          style={styles.sharePoskoBtn}
+          style={[
+            styles.sharePoskoBtn,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
           activeOpacity={0.7}
           onPress={() =>
             Alert.alert(
@@ -323,32 +393,41 @@ export default function ItemDetailScreen() {
             )
           }
         >
-          <Ionicons name="call-outline" size={18} color="#1E293B" />
-          <Text style={styles.sharePoskoBtnText}>Posko</Text>
+          <Ionicons name="call-outline" size={18} color={palette.text} />
+          <Text style={[styles.sharePoskoBtnText, { color: palette.text }]}>Posko</Text>
         </TouchableOpacity>
 
         {isUserAdmin && isItemAvailable ? (
           <TouchableOpacity
-            style={styles.mainClaimBtn}
+            style={[styles.mainClaimBtn, { backgroundColor: palette.primary }]}
             activeOpacity={0.8}
             onPress={() => router.push(`/claim/${item.id}` as any)}
           >
-            <Ionicons name="clipboard-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.mainClaimBtnText}>Input Pengambilan (Petugas)</Text>
+            <Ionicons name="clipboard-outline" size={18} color={palette.onPrimary} />
+            <Text style={[styles.mainClaimBtnText, { color: palette.onPrimary }]}>
+              Input Pengambilan (Petugas)
+            </Text>
           </TouchableOpacity>
         ) : !isUserAdmin && isItemAvailable ? (
           <TouchableOpacity
-            style={styles.mainClaimBtn}
+            style={[styles.mainClaimBtn, { backgroundColor: palette.primary }]}
             activeOpacity={0.8}
             onPress={() => router.push(`/claim/${item.id}` as any)}
           >
-            <Ionicons name="hand-right-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.mainClaimBtnText}>Ajukan Klaim Barang Ini</Text>
+            <Ionicons name="hand-right-outline" size={18} color={palette.onPrimary} />
+            <Text style={[styles.mainClaimBtnText, { color: palette.onPrimary }]}>
+              Ajukan Klaim Barang Ini
+            </Text>
           </TouchableOpacity>
         ) : (
-          <View style={styles.disabledClaimBtn}>
-            <Ionicons name="lock-closed" size={16} color="#94A3B8" />
-            <Text style={styles.disabledClaimBtnText}>
+          <View
+            style={[
+              styles.disabledClaimBtn,
+              { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+            ]}
+          >
+            <Ionicons name="lock-closed-outline" size={16} color={palette.textSecondary} />
+            <Text style={[styles.disabledClaimBtnText, { color: palette.textSecondary }]}>
               {DONE_STATUSES.includes(item.status as string)
                 ? 'Barang Sudah Diambil / Selesai'
                 : item.type === 'lost'
@@ -366,17 +445,26 @@ export default function ItemDetailScreen() {
         animationType="slide"
         onRequestClose={() => setShowStatusModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom + 16, 20),
+              },
+            ]}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Ubah Status Barang</Text>
+              <Text style={[styles.modalTitle, { color: palette.text }]}>Ubah Status Barang</Text>
               <TouchableOpacity onPress={() => setShowStatusModal(false)}>
-                <Ionicons name="close" size={24} color="#0F172A" />
+                <Ionicons name="close" size={22} color={palette.text} />
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.modalSub}>
-              Pilih status terkini untuk disinkronkan secara real-time ke aplikasi mahasiswa:
+            <Text style={[styles.modalSub, { color: palette.textSecondary }]}>
+              Pilih status terkini untuk disinkronkan ke aplikasi mahasiswa:
             </Text>
 
             {(item.type === 'lost' ? LOST_STATUSES : FOUND_STATUSES).map((st) => {
@@ -387,26 +475,30 @@ export default function ItemDetailScreen() {
                   key={st}
                   style={[
                     styles.statusOption,
-                    isCurrent && styles.statusOptionCurrent,
+                    {
+                      backgroundColor: isCurrent ? palette.primaryLight : palette.surfaceMuted,
+                      borderColor: isCurrent ? palette.primary : palette.border,
+                    },
                   ]}
                   onPress={() => handleUpdateStatus(st)}
                 >
                   <View
                     style={[
                       styles.statusDot,
-                      { backgroundColor: colorInfo?.text || '#2563EB' },
+                      { backgroundColor: colorInfo?.text || palette.primary },
                     ]}
                   />
                   <Text
                     style={[
                       styles.statusOptionText,
+                      { color: isCurrent ? palette.primary : palette.text },
                       isCurrent && styles.statusOptionTextCurrent,
                     ]}
                   >
                     {st}
                   </Text>
                   {isCurrent && (
-                    <Ionicons name="checkmark-circle" size={18} color="#2563EB" />
+                    <Ionicons name="checkmark-circle" size={18} color={palette.primary} />
                   )}
                 </TouchableOpacity>
               );
@@ -414,6 +506,20 @@ export default function ItemDetailScreen() {
           </View>
         </View>
       </Modal>
+
+      {item.locationDetail && isValidCoordinate(item.locationDetail) && (
+        <InteractiveCampusMapModal
+          visible={showMapPreview}
+          onClose={() => setShowMapPreview(false)}
+          onConfirmLocation={() => setShowMapPreview(false)}
+          initialCoordinate={{
+            latitude: item.locationDetail.latitude,
+            longitude: item.locationDetail.longitude,
+          }}
+          readOnly
+          markerKind={item.type}
+        />
+      )}
     </View>
   );
 }
@@ -421,41 +527,25 @@ export default function ItemDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   center: {
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
-  },
-  notFoundTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginTop: 12,
-  },
-  notFoundDesc: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 20,
   },
   backBtn: {
-    backgroundColor: '#2563EB',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: AppRadius.small,
+    marginTop: 12,
   },
   backBtnText: {
-    color: '#FFFFFF',
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: Typography.size.body,
   },
   floatingHeader: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: Spacing.three,
+    right: Spacing.three,
     zIndex: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -464,33 +554,21 @@ const styles = StyleSheet.create({
   floatingCircleBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
   },
   adminActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#4F46E5',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: AppRadius.small,
     gap: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
   },
   adminActionPillText: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   scrollContent: {
@@ -498,8 +576,7 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     width: '100%',
-    height: 280,
-    backgroundColor: '#F1F5F9',
+    height: 270,
     position: 'relative',
   },
   image: {
@@ -508,29 +585,23 @@ const styles = StyleSheet.create({
   },
   typeBadgeOverlay: {
     position: 'absolute',
-    bottom: 16,
+    bottom: 24,
     left: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: AppRadius.small,
   },
   typeBadgeText: {
-    color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
   body: {
-    padding: 20,
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    marginTop: -20,
+    padding: Spacing.three + 4,
+    borderTopLeftRadius: AppRadius.medium,
+    borderTopRightRadius: AppRadius.medium,
+    borderTopWidth: 1,
+    marginTop: -14,
   },
   statusCategoryRow: {
     flexDirection: 'row',
@@ -539,139 +610,117 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   categoryBadge: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
-    color: '#64748B',
-    backgroundColor: '#F1F5F9',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-    lineHeight: 26,
-    marginBottom: 16,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
+    marginBottom: Spacing.three,
   },
   infoCard: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three - 2,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 20,
+    marginBottom: Spacing.three + 4,
   },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  infoIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
   infoTextBox: {
     flex: 1,
   },
   infoLabel: {
     fontSize: 10,
-    fontWeight: '600',
-    color: '#64748B',
+    fontWeight: '700',
     textTransform: 'uppercase',
   },
   infoValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginTop: 1,
+    fontSize: Typography.size.body,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  coordRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  coordText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   infoDivider: {
     height: 1,
-    backgroundColor: '#E2E8F0',
     marginVertical: 10,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
     marginBottom: 8,
   },
   descriptionBox: {
-    backgroundColor: '#F8FAFC',
-    padding: 14,
-    borderRadius: 14,
+    padding: Spacing.three - 2,
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 16,
+    marginBottom: Spacing.three,
   },
   descriptionText: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 20,
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
   },
   rewardCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 10,
-    marginBottom: 16,
+    marginBottom: Spacing.three,
     borderWidth: 1,
-    borderColor: '#FDE68A',
   },
   rewardTitle: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#B45309',
   },
   rewardValue: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#92400E',
     marginTop: 1,
   },
   sopPickupCard: {
     flexDirection: 'row',
-    backgroundColor: '#EFF6FF',
-    padding: 14,
-    borderRadius: 14,
-    gap: 12,
-    marginBottom: 16,
+    padding: 12,
+    borderRadius: AppRadius.medium,
+    gap: 10,
+    marginBottom: Spacing.three,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
     alignItems: 'flex-start',
   },
   sopPickupTitle: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#1E3A8A',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   sopPickupText: {
-    fontSize: 12,
-    color: '#1E40AF',
-    lineHeight: 18,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   adminActionCard: {
-    backgroundColor: '#F1F5F9',
     padding: 14,
-    borderRadius: 14,
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    marginTop: 8,
+    marginTop: 4,
   },
   adminActionTitle: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#334155',
     marginBottom: 10,
   },
   adminActionBtnRow: {
@@ -683,14 +732,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#4F46E5',
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     gap: 6,
   },
   adminStatusBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   adminDeleteBtn: {
@@ -698,16 +745,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FECACA',
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     gap: 6,
   },
   adminDeleteBtnText: {
-    color: '#DC2626',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   bottomActionBar: {
@@ -715,72 +759,37 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.three,
     paddingTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 8,
   },
   sharePoskoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 6,
   },
   sharePoskoBtnText: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#1E293B',
   },
   mainClaimBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 8,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
   },
   mainClaimBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  pickupInfoBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0284C7',
-    paddingVertical: 12,
-    borderRadius: 12,
-    gap: 8,
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  pickupInfoBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
   disabledClaimBtn: {
@@ -788,26 +797,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 6,
   },
   disabledClaimBtnText: {
-    color: '#64748B',
-    fontSize: 13,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
+    borderTopLeftRadius: AppRadius.medium,
+    borderTopRightRadius: AppRadius.medium,
+    borderTopWidth: 1,
+    padding: Spacing.three + 4,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -816,29 +823,21 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.title,
+    fontWeight: '700',
   },
   modalSub: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 16,
+    fontSize: Typography.size.caption,
+    marginBottom: Spacing.three,
   },
   statusOption: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
     paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
+    borderRadius: AppRadius.small,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  statusOptionCurrent: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
   },
   statusDot: {
     width: 8,
@@ -848,12 +847,10 @@ const styles = StyleSheet.create({
   },
   statusOptionText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#1E293B',
   },
   statusOptionTextCurrent: {
-    color: '#2563EB',
     fontWeight: '700',
   },
 });

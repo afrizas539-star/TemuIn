@@ -17,12 +17,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
+import { AppRadius, getHeaderTopPadding, MaxContentWidth, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/hooks/use-theme';
 
 export default function AdminLoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { loginAsAdmin, adminProfile, isLoadingAuth, isSubmitting: authSubmitting } = useAuth();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
+  const { loginAsAdmin, isLoadingAuth, isSubmitting: authSubmitting } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +41,11 @@ export default function AdminLoginScreen() {
     setApiError(null);
     const trimmed = email.trim().toLowerCase();
     if (!trimmed) {
-      setApiError('Silakan masukkan email resmi petugas UMM.');
+      setApiError('Masukkan email resmi petugas UMM (@umm.ac.id).');
       return;
     }
     if (!password) {
-      setApiError('Silakan masukkan password akun petugas.');
+      setApiError('Masukkan password akun petugas.');
       return;
     }
 
@@ -50,7 +55,7 @@ export default function AdminLoginScreen() {
       if (res.success) {
         router.replace('/admin/dashboard');
       } else {
-        setApiError(res.message || 'Login petugas gagal. Silakan periksa kembali data Anda.');
+        setApiError(res.message || 'Login petugas gagal. Periksa kembali email dan password Anda.');
       }
     } catch (e) {
       setApiError(e);
@@ -59,152 +64,187 @@ export default function AdminLoginScreen() {
     }
   };
 
-  const handleFillDemo = () => {
-    setEmail(adminProfile.email || 'admin.kampus@gmail.com');
-    setPassword(adminProfile.password || 'admin123kampus');
-    setApiError(null);
-  };
-
   if (isLoadingAuth) {
     return (
-      <View style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color="#4F46E5" />
+      <View style={[styles.container, styles.center, { backgroundColor: palette.background }]}>
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
-      <StatusBar style="light" />
-
-      {/* Top Banner & Branding */}
-      <View
-        style={[
-          styles.topHeader,
-          {
-            paddingTop: Math.max(insets.top + 10, Platform.OS === 'android' ? 36 : 24),
-          },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.backToStudentBtn}
-          onPress={() => router.replace('/login')}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="arrow-back" size={18} color="#CBD5E1" />
-          <Text style={styles.backToStudentText}>Kembali ke Mode Mahasiswa</Text>
-        </TouchableOpacity>
-
-        <View style={styles.logoCircle}>
-          <Image
-            source={require('@/assets/images/logo-temuin.png')}
-            style={styles.logoImage}
-            resizeMode="contain"
-          />
-        </View>
-        <Text style={styles.appTitle}>Portal Petugas TemuIn</Text>
-        <Text style={styles.appSub}>Universitas Muhammadiyah Malang</Text>
-      </View>
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: getHeaderTopPadding(insets.top, 16),
+            paddingBottom: Math.max(insets.bottom + 24, 32),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.loginCard}>
-          <Text style={styles.loginTitle}>Masuk Akun Petugas</Text>
-          <Text style={styles.loginDesc}>
-            Gunakan akun resmi pengelola untuk memverifikasi laporan dan klaim barang civitas akademika.
-          </Text>
-
-          {/* Reusable HTTP / API Error Display */}
-          <ApiErrorMessage
-            error={apiError}
-            onRetry={handleLogin}
-            onDismiss={() => setApiError(null)}
-          />
-
-          {/* Email Petugas Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Email Resmi Petugas (@umm.ac.id)</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="mail-outline" size={18} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="nama.petugas@umm.ac.id"
-                placeholderTextColor="#94A3B8"
-                value={email}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (apiError) setApiError(null);
-                }}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoComplete="email"
+        <View style={styles.innerWrap}>
+          <View style={styles.brandCenter}>
+            <View
+              style={[
+                styles.logoCircle,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
+              <Image
+                source={require('@/assets/images/logo-temuin.png')}
+                style={styles.logoImage}
+                resizeMode="contain"
               />
             </View>
-          </View>
-
-          {/* Password Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Password</Text>
-            <View style={styles.inputWrapper}>
-              <Ionicons name="key-outline" size={18} color="#64748B" style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Masukkan password..."
-                placeholderTextColor="#94A3B8"
-                value={password}
-                onChangeText={(text) => {
-                  setPassword(text);
-                  if (apiError) setApiError(null);
-                }}
-                secureTextEntry={!showPassword}
-              />
-              <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
-                style={styles.eyeBtn}
-                hitSlop={8}
-              >
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={18}
-                  color="#64748B"
-                />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Login Button */}
-          <TouchableOpacity
-            style={[styles.loginBtn, isSubmitting && styles.loginBtnDisabled]}
-            onPress={handleLogin}
-            disabled={isSubmitting}
-            activeOpacity={0.8}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <>
-                <Ionicons name="log-in-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.loginBtnText}>Masuk ke Dashboard</Text>
-              </>
-            )}
-          </TouchableOpacity>
-
-          {/* Petunjuk Kebijakan Akun Petugas */}
-          <View style={styles.demoCard}>
-            <View style={styles.demoHeader}>
-              <Ionicons name="shield-checkmark" size={16} color="#0266B3" />
-              <Text style={styles.demoTitle}>Kebijakan Akses Pengelola:</Text>
-            </View>
-            <Text style={[styles.demoCreds, { color: '#64748B', lineHeight: 18 }]}>
-              Hanya akun Petugas/Admin dengan domain resmi <Text style={styles.demoCredsBold}>@umm.ac.id</Text> yang telah terdaftar di database resmi kampus yang diizinkan mengakses panel ini.
+            <Text style={[styles.appTitle, { color: palette.text }]}>Portal Petugas TemuIn</Text>
+            <Text style={[styles.appSub, { color: palette.textSecondary }]}>
+              Posko Keamanan & Pengelola UMM
             </Text>
           </View>
+
+          <View
+            style={[
+              styles.loginCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.loginTitle, { color: palette.text }]}>Masuk Akun Petugas</Text>
+            <Text style={[styles.loginDesc, { color: palette.textSecondary }]}>
+              Masuk menggunakan email dinas @umm.ac.id untuk memverifikasi laporan, klaim, dan data barang.
+            </Text>
+
+            <ApiErrorMessage
+              error={apiError}
+              onRetry={handleLogin}
+              onDismiss={() => setApiError(null)}
+            />
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                Email Dinas Petugas (@umm.ac.id)
+              </Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons
+                  name="mail-outline"
+                  size={18}
+                  color={palette.textSecondary}
+                  style={styles.inputIcon}
+                />
+                <TextInput
+                  style={[styles.input, { color: palette.text }]}
+                  placeholder="nama.petugas@umm.ac.id"
+                  placeholderTextColor={palette.textMuted}
+                  value={email}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (apiError) setApiError(null);
+                  }}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  autoComplete="email"
+                  editable={!isSubmitting}
+                />
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Password</Text>
+              <View
+                style={[
+                  styles.inputWrapper,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons
+                  name="key-outline"
+                  size={18}
+                  color={palette.textSecondary}
+                  style={styles.inputIcon}
+                />
+                <TextInput
+                  style={[styles.input, { color: palette.text }]}
+                  placeholder="Masukkan password..."
+                  placeholderTextColor={palette.textMuted}
+                  value={password}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (apiError) setApiError(null);
+                  }}
+                  secureTextEntry={!showPassword}
+                  editable={!isSubmitting}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeBtn}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={palette.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.loginBtn,
+                { backgroundColor: palette.primary },
+                isSubmitting && styles.loginBtnDisabled,
+              ]}
+              onPress={handleLogin}
+              disabled={isSubmitting}
+              activeOpacity={0.8}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color={palette.onPrimary} />
+              ) : (
+                <>
+                  <Ionicons name="log-in-outline" size={18} color={palette.onPrimary} />
+                  <Text style={[styles.loginBtnText, { color: palette.onPrimary }]}>
+                    Masuk ke Dashboard
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <View
+              style={[
+                styles.policyCard,
+                { backgroundColor: palette.primaryLight, borderColor: palette.border },
+              ]}
+            >
+              <Ionicons name="shield-checkmark-outline" size={16} color={palette.primary} />
+              <Text style={[styles.policyText, { color: palette.textSecondary }]}>
+                Hanya akun petugas berstatus aktif dengan domain resmi @umm.ac.id yang diizinkan mengakses panel admin.
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.backToStudentBtn}
+            onPress={() => router.replace('/login')}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="arrow-back" size={16} color={palette.textSecondary} />
+            <Text style={[styles.backToStudentText, { color: palette.textSecondary }]}>
+              Kembali ke Login Mahasiswa
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -214,116 +254,96 @@ export default function AdminLoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
   },
   center: {
     justifyContent: 'center',
     alignItems: 'center',
   },
-  topHeader: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#0F172A',
+    paddingHorizontal: Spacing.three,
+  },
+  innerWrap: {
+    width: '100%',
+    maxWidth: Math.min(MaxContentWidth, 420),
+    alignItems: 'center',
   },
   backToStudentBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    alignSelf: 'center',
     gap: 6,
-    marginBottom: 16,
-    paddingVertical: 6,
+    marginTop: Spacing.three,
+    paddingVertical: 8,
   },
   backToStudentText: {
-    color: '#94A3B8',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
+  brandCenter: {
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: Spacing.four,
+  },
   logoCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
+    width: 64,
+    height: 64,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
     padding: 6,
+    marginBottom: Spacing.two + 4,
   },
   logoImage: {
     width: '100%',
     height: '100%',
   },
   appTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   appSub: {
-    fontSize: 12,
-    color: '#94A3B8',
-    marginTop: 3,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 30,
+    fontSize: Typography.size.caption,
+    marginTop: 4,
+    textAlign: 'center',
   },
   loginCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 8,
+    width: '100%',
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.three + 4,
   },
   loginTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.subtitle + 2,
+    fontWeight: '700',
     marginBottom: 4,
+    textAlign: 'center',
   },
   loginDesc: {
-    fontSize: 12,
-    color: '#64748B',
-    lineHeight: 18,
-    marginBottom: 18,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    borderRadius: 10,
-    padding: 10,
-    gap: 8,
-    marginBottom: 14,
-  },
-  errorText: {
-    color: '#DC2626',
-    fontSize: 12,
-    flex: 1,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    marginBottom: Spacing.three,
+    textAlign: 'center',
   },
   inputGroup: {
-    marginBottom: 14,
+    marginBottom: Spacing.three,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#334155',
     marginBottom: 6,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 12,
     height: 46,
   },
@@ -332,8 +352,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 13,
-    color: '#0F172A',
+    fontSize: Typography.size.body,
     paddingVertical: 0,
   },
   eyeBtn: {
@@ -343,65 +362,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#4F46E5',
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     paddingVertical: 13,
     gap: 8,
-    marginTop: 8,
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    marginTop: Spacing.one,
   },
   loginBtnDisabled: {
     opacity: 0.6,
   },
   loginBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
-  demoCard: {
-    backgroundColor: '#EEF2FF',
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  demoHeader: {
+  policyCard: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-  },
-  demoTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#3730A3',
-  },
-  demoCreds: {
-    fontSize: 11,
-    color: '#4338CA',
-    lineHeight: 16,
-  },
-  demoCredsBold: {
-    fontWeight: '700',
-  },
-  fillDemoBtn: {
-    marginTop: 8,
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    alignSelf: 'flex-start',
+    alignItems: 'flex-start',
+    borderRadius: AppRadius.small,
+    padding: 12,
+    marginTop: Spacing.three,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    gap: 8,
   },
-  fillDemoBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#4F46E5',
+  policyText: {
+    flex: 1,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
 });

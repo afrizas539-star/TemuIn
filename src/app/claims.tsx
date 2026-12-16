@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
-  Platform,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -15,41 +16,48 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SafeImage } from '@/components/SafeImage';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
-import { Colors } from '@/constants/theme';
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
 import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { ClaimRequest } from '@/types';
+import { formatDisplayDateTime } from '@/utils/dateFormat';
 
 export default function StudentClaimsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated, isLoadingAuth } = useAuth();
-  const { claims } = useCampusData();
+  const { claims, refreshData } = useCampusData();
   const { resolvedTheme } = useAppPreferences();
-  const palette = Colors[resolvedTheme];
+  const palette = useTheme();
 
   useEffect(() => {
     if (!isLoadingAuth && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, isLoadingAuth]);
+  }, [isAuthenticated, isLoadingAuth, router]);
 
-  // Filter klaim milik mahasiswa yang aktif
   const studentClaims = claims.filter(
-    (c) => !c.userId || c.userId === user?.id || c.studentNim === user?.nim || c.studentName === user?.name
+    (c) => c.userId === user?.id || (user?.nim && c.studentNim === user.nim) || (user?.name && c.studentName === user.name)
   );
 
   const [selectedClaim, setSelectedClaim] = useState<ClaimRequest | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    refreshData().finally(() => setIsRefreshing(false));
+  };
 
   const getStatusBadgeStyle = (status: ClaimRequest['status']) => {
     switch (status) {
       case 'Terverifikasi':
-        return { bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' };
+        return { bg: palette.successLight, text: palette.success, border: palette.success };
       case 'Klaim Ditolak':
-        return { bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' };
+        return { bg: palette.dangerLight, text: palette.danger, border: palette.danger };
       default:
-        return { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A' };
+        return { bg: palette.warningLight, text: palette.warning, border: palette.warning };
     }
   };
 
@@ -64,23 +72,30 @@ export default function StudentClaimsScreen() {
           {
             backgroundColor: palette.surface,
             borderBottomColor: palette.border,
-            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
+            paddingTop: getHeaderTopPadding(insets.top),
           },
         ]}
       >
         <Text style={[styles.headerTitle, { color: palette.text }]}>Status Klaim Saya</Text>
         <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
-          Pantau proses verifikasi barang di Universitas Muhammadiyah Malang
+          Pantau verifikasi pengajuan klaim barang Anda
         </Text>
       </View>
 
-      {/* Info Card */}
-      <View style={styles.infoBanner}>
-        <Ionicons name="shield-checkmark" size={20} color="#2563EB" />
+      {/* Info Notice */}
+      <View
+        style={[
+          styles.infoBanner,
+          { backgroundColor: palette.primaryLight, borderColor: palette.border },
+        ]}
+      >
+        <Ionicons name="shield-checkmark-outline" size={18} color={palette.primary} />
         <View style={styles.infoBannerTextWrap}>
-          <Text style={styles.infoBannerTitle}>Verifikasi Dokumen Oleh Satpam UMM</Text>
-          <Text style={styles.infoBannerDesc}>
-            Pengajuan klaim diperiksa secara manual oleh petugas keamanan Universitas Muhammadiyah Malang. Jika disetujui, bawa KTM fisik untuk serah terima barang.
+          <Text style={[styles.infoBannerTitle, { color: palette.text }]}>
+            Verifikasi oleh Petugas Posko
+          </Text>
+          <Text style={[styles.infoBannerDesc, { color: palette.textSecondary }]}>
+            Bawa KTM fisik asli saat mengambil barang setelah klaim berstatus Terverifikasi.
           </Text>
         </View>
       </View>
@@ -91,18 +106,31 @@ export default function StudentClaimsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            colors={[palette.primary]}
+            tintColor={palette.primary}
+          />
+        }
         renderItem={({ item }) => {
           const badge = getStatusBadgeStyle(item.status);
           return (
             <TouchableOpacity
               activeOpacity={0.8}
-              style={styles.claimCard}
+              style={[
+                styles.claimCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
               onPress={() => setSelectedClaim(item)}
             >
               <View style={styles.cardHeader}>
                 <View style={styles.itemTitleWrap}>
-                  <Text style={styles.itemCategory}>{item.itemCategory}</Text>
-                  <Text style={styles.itemTitle} numberOfLines={1}>
+                  <Text style={[styles.itemCategory, { color: palette.textSecondary }]}>
+                    {item.itemCategory}
+                  </Text>
+                  <Text style={[styles.itemTitle, { color: palette.text }]} numberOfLines={1}>
                     {item.itemTitle}
                   </Text>
                 </View>
@@ -119,46 +147,66 @@ export default function StudentClaimsScreen() {
                 </View>
               </View>
 
-              <View style={styles.cardBody}>
+              <View style={[styles.cardBody, { borderTopColor: palette.borderMuted }]}>
                 <View style={styles.detailRow}>
-                  <Ionicons name="person-outline" size={13} color="#64748B" />
-                  <Text style={styles.detailText}>
+                  <Ionicons name="person-outline" size={13} color={palette.textSecondary} />
+                  <Text style={[styles.detailText, { color: palette.textSecondary }]}>
                     {item.studentName} ({item.studentNim})
                   </Text>
                 </View>
 
                 <View style={styles.detailRow}>
-                  <Ionicons name="calendar-outline" size={13} color="#64748B" />
-                  <Text style={styles.detailText}>Diajukan: {item.createdAt}</Text>
+                  <Ionicons name="calendar-outline" size={13} color={palette.textSecondary} />
+                  <Text style={[styles.detailText, { color: palette.textSecondary }]}>
+                    Diajukan: {formatDisplayDateTime(item.createdAt)}
+                  </Text>
                 </View>
 
                 {item.adminNotes ? (
-                  <View style={styles.notesBox}>
-                    <Text style={styles.notesLabel}>Catatan Petugas:</Text>
-                    <Text style={styles.notesContent}>{item.adminNotes}</Text>
+                  <View
+                    style={[
+                      styles.notesBox,
+                      {
+                        backgroundColor: palette.surfaceMuted,
+                        borderLeftColor: palette.primary,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.notesLabel, { color: palette.textSecondary }]}>
+                      Catatan Petugas
+                    </Text>
+                    <Text style={[styles.notesContent, { color: palette.text }]}>
+                      {item.adminNotes}
+                    </Text>
                   </View>
                 ) : null}
               </View>
 
-              <View style={styles.cardFooter}>
-                <Text style={styles.clickHintText}>Ketuk untuk lihat detail & instruksi</Text>
-                <Ionicons name="chevron-forward" size={14} color="#2563EB" />
+              <View style={[styles.cardFooter, { borderTopColor: palette.borderMuted }]}>
+                <Text style={[styles.clickHintText, { color: palette.primary }]}>
+                  Lihat detail & instruksi
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={palette.primary} />
               </View>
             </TouchableOpacity>
           );
         }}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Ionicons name="document-text-outline" size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Belum Ada Pengajuan Klaim</Text>
-            <Text style={styles.emptySubtitle}>
-              Jika Anda menemukan barang yang cocok di katalog kampus, silakan kunjungi Posko Keamanan Kampus dengan membawa KTM aktif untuk verifikasi dan serah terima oleh petugas.
+            <Ionicons name="document-text-outline" size={44} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>
+              Belum Ada Pengajuan Klaim
+            </Text>
+            <Text style={[styles.emptySubtitle, { color: palette.textSecondary }]}>
+              Temukan barang milik Anda di katalog, lalu ajukan klaim dengan melampirkan foto KTM.
             </Text>
             <TouchableOpacity
-              style={styles.browseBtn}
-              onPress={() => router.push('/')}
+              style={[styles.browseBtn, { backgroundColor: palette.primary }]}
+              onPress={() => router.push('/explore')}
             >
-              <Text style={styles.browseBtnText}>Buka Katalog Barang</Text>
+              <Text style={[styles.browseBtnText, { color: palette.onPrimary }]}>
+                Buka Katalog Barang
+              </Text>
             </TouchableOpacity>
           </View>
         }
@@ -173,115 +221,189 @@ export default function StudentClaimsScreen() {
         animationType="slide"
         onRequestClose={() => setSelectedClaim(null)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom + 16, 20),
+              },
+            ]}
+          >
             {selectedClaim && (
               <>
                 <View style={styles.modalTop}>
-                  <View>
-                    <Text style={styles.modalHeading}>Detail Pengajuan Klaim</Text>
-                    <Text style={styles.modalSubheading}>{selectedClaim.id}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.modalHeading, { color: palette.text }]}>
+                      Detail Pengajuan Klaim
+                    </Text>
+                    <Text style={[styles.modalSubheading, { color: palette.textSecondary }]}>
+                      {selectedClaim.id}
+                    </Text>
                   </View>
                   <TouchableOpacity
                     onPress={() => setSelectedClaim(null)}
                     style={styles.closeModalBtn}
                   >
-                    <Ionicons name="close" size={22} color="#0F172A" />
+                    <Ionicons name="close" size={22} color={palette.text} />
                   </TouchableOpacity>
                 </View>
 
-                <View style={styles.claimStatusSummary}>
-                  <Text style={styles.summaryLabel}>Status Terkini:</Text>
+                <ScrollView showsVerticalScrollIndicator={false}>
                   <View
                     style={[
-                      styles.statusBadge,
-                      {
-                        backgroundColor: getStatusBadgeStyle(selectedClaim.status).bg,
-                        borderColor: getStatusBadgeStyle(selectedClaim.status).border,
-                      },
+                      styles.claimStatusSummary,
+                      { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
                     ]}
                   >
-                    <Text
+                    <Text style={[styles.summaryLabel, { color: palette.textSecondary }]}>
+                      Status Terkini
+                    </Text>
+                    <View
                       style={[
-                        styles.statusBadgeText,
-                        { color: getStatusBadgeStyle(selectedClaim.status).text },
+                        styles.statusBadge,
+                        {
+                          backgroundColor: getStatusBadgeStyle(selectedClaim.status).bg,
+                          borderColor: getStatusBadgeStyle(selectedClaim.status).border,
+                        },
                       ]}
                     >
-                      {selectedClaim.status}
+                      <Text
+                        style={[
+                          styles.statusBadgeText,
+                          { color: getStatusBadgeStyle(selectedClaim.status).text },
+                        ]}
+                      >
+                        {selectedClaim.status}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.infoBlock}>
+                    <Text style={[styles.blockLabel, { color: palette.textSecondary }]}>
+                      Barang yang Diklaim
+                    </Text>
+                    <Text style={[styles.blockValueBold, { color: palette.text }]}>
+                      {selectedClaim.itemTitle}
+                    </Text>
+                    <Text style={[styles.blockValueSub, { color: palette.textSecondary }]}>
+                      Kategori: {selectedClaim.itemCategory}
+                    </Text>
+                    {selectedClaim.itemImage && (
+                      <SafeImage
+                        uri={selectedClaim.itemImage}
+                        fallbackType="found"
+                        style={styles.modalItemImage}
+                        resizeMode="cover"
+                      />
+                    )}
+                  </View>
+
+                  <View style={styles.infoBlock}>
+                    <Text style={[styles.blockLabel, { color: palette.textSecondary }]}>
+                      Data Pengaju
+                    </Text>
+                    <Text style={[styles.blockValue, { color: palette.text }]}>
+                      {selectedClaim.studentName} (NIM: {selectedClaim.studentNim})
+                    </Text>
+                    <Text style={[styles.blockValueSub, { color: palette.textSecondary }]}>
+                      {selectedClaim.studentFaculty}
+                    </Text>
+                    <Text style={[styles.blockValueSub, { color: palette.textSecondary }]}>
+                      WhatsApp: {selectedClaim.studentPhone}
                     </Text>
                   </View>
-                </View>
 
-                <View style={styles.infoBlock}>
-                  <Text style={styles.blockLabel}>Barang yang Diklaim:</Text>
-                  <Text style={styles.blockValueBold}>{selectedClaim.itemTitle}</Text>
-                  <Text style={styles.blockValueSub}>
-                    Kategori: {selectedClaim.itemCategory}
-                  </Text>
-                  {selectedClaim.itemImage && (
-                    <SafeImage
-                      uri={selectedClaim.itemImage}
-                      fallbackType="found"
-                      style={{ width: '100%', height: 130, borderRadius: 8, marginTop: 8 }}
-                      resizeMode="cover"
-                    />
+                  <View style={styles.infoBlock}>
+                    <Text style={[styles.blockLabel, { color: palette.textSecondary }]}>
+                      Ciri Bukti Kepemilikan
+                    </Text>
+                    <Text
+                      style={[
+                        styles.blockValueDesc,
+                        { backgroundColor: palette.surfaceMuted, color: palette.text },
+                      ]}
+                    >
+                      {selectedClaim.proofDetails}
+                    </Text>
+                  </View>
+
+                  {selectedClaim.status === 'Terverifikasi' ? (
+                    <View
+                      style={[
+                        styles.instructionBox,
+                        { backgroundColor: palette.successLight, borderColor: palette.success },
+                      ]}
+                    >
+                      <Ionicons name="checkmark-circle" size={20} color={palette.success} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.instructionTitle, { color: palette.success }]}>
+                          Barang Siap Diserahkan
+                        </Text>
+                        <Text style={[styles.instructionDesc, { color: palette.text }]}>
+                          Datangi Pos Satpam Kampus (Gedung Rektorat Lt. 1) dengan menunjukkan KTM fisik asli Anda.
+                        </Text>
+                        {selectedClaim.verifiedAt ? (
+                          <Text style={[styles.instructionDesc, { color: palette.textSecondary, marginTop: 4 }]}>
+                            Diverifikasi {formatDisplayDateTime(selectedClaim.verifiedAt)}
+                            {selectedClaim.verifiedBy ? ` oleh ${selectedClaim.verifiedBy}` : ''}.
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : selectedClaim.status === 'Klaim Ditolak' ? (
+                    <View
+                      style={[
+                        styles.instructionBox,
+                        { backgroundColor: palette.dangerLight, borderColor: palette.danger },
+                      ]}
+                    >
+                      <Ionicons name="close-circle" size={20} color={palette.danger} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.instructionTitle, { color: palette.danger }]}>
+                          Klaim Ditolak
+                        </Text>
+                        <Text style={[styles.instructionDesc, { color: palette.text }]}>
+                          {selectedClaim.adminNotes ||
+                            'Data atau bukti tidak sesuai dengan fisik barang yang diamankan.'}
+                        </Text>
+                        {selectedClaim.verifiedAt ? (
+                          <Text style={[styles.instructionDesc, { color: palette.textSecondary, marginTop: 4 }]}>
+                            Diproses {formatDisplayDateTime(selectedClaim.verifiedAt)}
+                            {selectedClaim.verifiedBy ? ` oleh ${selectedClaim.verifiedBy}` : ''}.
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.instructionBox,
+                        { backgroundColor: palette.warningLight, borderColor: palette.warning },
+                      ]}
+                    >
+                      <Ionicons name="time-outline" size={20} color={palette.warning} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.instructionTitle, { color: palette.warning }]}>
+                          Dalam Proses Verifikasi
+                        </Text>
+                        <Text style={[styles.instructionDesc, { color: palette.text }]}>
+                          Petugas posko sedang mencocokkan data kepemilikan Anda.
+                        </Text>
+                      </View>
+                    </View>
                   )}
-                </View>
-
-                <View style={styles.infoBlock}>
-                  <Text style={styles.blockLabel}>Data Pengaju:</Text>
-                  <Text style={styles.blockValue}>
-                    {selectedClaim.studentName} (NIM: {selectedClaim.studentNim})
-                  </Text>
-                  <Text style={styles.blockValueSub}>{selectedClaim.studentFaculty}</Text>
-                  <Text style={styles.blockValueSub}>WhatsApp: {selectedClaim.studentPhone}</Text>
-                </View>
-
-                <View style={styles.infoBlock}>
-                  <Text style={styles.blockLabel}>Ciri Bukti Kepemilikan:</Text>
-                  <Text style={styles.blockValueDesc}>{selectedClaim.proofDetails}</Text>
-                </View>
-
-                {selectedClaim.status === 'Terverifikasi' ? (
-                  <View style={styles.instructionBoxVerified}>
-                    <Ionicons name="checkmark-circle" size={20} color="#15803D" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.instructionTitleVerified}>
-                        Barang Siap Diserahkan!
-                      </Text>
-                      <Text style={styles.instructionDescVerified}>
-                        Silakan datangi Pos Satpam Kampus (Gedung Rektorat Lt. 1) dengan menunjukkan KTM fisik asli Anda.
-                      </Text>
-                    </View>
-                  </View>
-                ) : selectedClaim.status === 'Klaim Ditolak' ? (
-                  <View style={styles.instructionBoxRejected}>
-                    <Ionicons name="close-circle" size={20} color="#B91C1C" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.instructionTitleRejected}>Klaim Ditolak</Text>
-                      <Text style={styles.instructionDescRejected}>
-                        {selectedClaim.adminNotes ||
-                          'Data atau bukti tidak sesuai dengan fisik barang yang diamankan.'}
-                      </Text>
-                    </View>
-                  </View>
-                ) : (
-                  <View style={styles.instructionBoxPending}>
-                    <Ionicons name="time" size={20} color="#B45309" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.instructionTitlePending}>Dalam Proses Verifikasi</Text>
-                      <Text style={styles.instructionDescPending}>
-                        Petugas posko sedang mencocokkan data kepemilikan. Pantau halaman ini secara berkala.
-                      </Text>
-                    </View>
-                  </View>
-                )}
+                </ScrollView>
 
                 <TouchableOpacity
-                  style={styles.modalClosePrimaryBtn}
+                  style={[styles.modalClosePrimaryBtn, { backgroundColor: palette.primary }]}
                   onPress={() => setSelectedClaim(null)}
                 >
-                  <Text style={styles.modalClosePrimaryBtnText}>Tutup</Text>
+                  <Text style={[styles.modalClosePrimaryBtnText, { color: palette.onPrimary }]}>
+                    Tutup
+                  </Text>
                 </TouchableOpacity>
               </>
             )}
@@ -295,96 +417,79 @@ export default function StudentClaimsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   header: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingHorizontal: Spacing.three,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.4,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
   },
   headerSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     marginTop: 2,
   },
   infoBanner: {
     flexDirection: 'row',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 14,
+    borderRadius: AppRadius.medium,
     padding: 12,
-    marginHorizontal: 16,
+    marginHorizontal: Spacing.three,
     marginTop: 12,
-    marginBottom: 8,
+    marginBottom: 4,
     gap: 10,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    alignItems: 'center',
   },
   infoBannerTextWrap: {
     flex: 1,
   },
   infoBannerTitle: {
-    fontSize: 13,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#1E40AF',
-    marginBottom: 2,
   },
   infoBannerDesc: {
-    fontSize: 11,
-    color: '#3B82F6',
-    lineHeight: 16,
+    fontSize: Typography.size.caption - 1,
+    lineHeight: Typography.lineHeight.caption,
+    marginTop: 2,
   },
   listContent: {
-    padding: 16,
+    padding: Spacing.three,
     paddingBottom: 24,
   },
   claimCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
   },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 10,
+    gap: 8,
   },
   itemTitleWrap: {
     flex: 1,
-    marginRight: 10,
   },
   itemCategory: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#64748B',
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
     marginBottom: 2,
   },
   itemTitle: {
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#0F172A',
   },
   statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
   },
   statusBadgeText: {
@@ -394,7 +499,6 @@ const styles = StyleSheet.create({
   cardBody: {
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#F8FAFC',
     gap: 6,
   },
   detailRow: {
@@ -403,26 +507,21 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   detailText: {
-    fontSize: 12,
-    color: '#475569',
+    fontSize: Typography.size.caption,
   },
   notesBox: {
-    backgroundColor: '#F8FAFC',
     padding: 10,
-    borderRadius: 8,
-    marginTop: 6,
+    borderRadius: AppRadius.small,
+    marginTop: 4,
     borderLeftWidth: 3,
-    borderLeftColor: '#2563EB',
   },
   notesLabel: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#64748B',
     textTransform: 'uppercase',
   },
   notesContent: {
-    fontSize: 12,
-    color: '#1E293B',
+    fontSize: Typography.size.caption,
     marginTop: 2,
   },
   cardFooter: {
@@ -432,54 +531,47 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
   clickHintText: {
-    fontSize: 11,
-    color: '#2563EB',
-    fontWeight: '600',
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    paddingVertical: 56,
     paddingHorizontal: 20,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#334155',
     marginTop: 12,
   },
   emptySubtitle: {
-    fontSize: 13,
-    color: '#64748B',
+    fontSize: Typography.size.body,
     textAlign: 'center',
     marginTop: 6,
-    lineHeight: 19,
+    lineHeight: Typography.lineHeight.body,
     marginBottom: 20,
   },
   browseBtn: {
-    backgroundColor: '#2563EB',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: AppRadius.small,
   },
   browseBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
+    borderTopLeftRadius: AppRadius.medium,
+    borderTopRightRadius: AppRadius.medium,
+    borderTopWidth: 1,
+    padding: Spacing.three + 4,
     maxHeight: '90%',
   },
   modalTop: {
@@ -489,13 +581,11 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   modalHeading: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.title,
+    fontWeight: '700',
   },
   modalSubheading: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     marginTop: 2,
   },
   closeModalBtn: {
@@ -505,126 +595,74 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   summaryLabel: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#475569',
   },
   infoBlock: {
     marginBottom: 12,
   },
   blockLabel: {
-    fontSize: 11,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
-    color: '#64748B',
     marginBottom: 2,
   },
   blockValueBold: {
-    fontSize: 14,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#0F172A',
   },
   blockValue: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#1E293B',
   },
   blockValueSub: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 1,
+    fontSize: Typography.size.caption,
+    marginTop: 2,
   },
   blockValueDesc: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 18,
-    backgroundColor: '#F8FAFC',
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
     padding: 10,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     marginTop: 4,
   },
-  instructionBoxVerified: {
+  modalItemImage: {
+    width: '100%',
+    height: 130,
+    borderRadius: AppRadius.small,
+    marginTop: 8,
+  },
+  instructionBox: {
     flexDirection: 'row',
-    backgroundColor: '#DCFCE7',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 10,
     marginTop: 6,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#86EFAC',
   },
-  instructionTitleVerified: {
-    fontSize: 13,
+  instructionTitle: {
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#15803D',
   },
-  instructionDescVerified: {
-    fontSize: 12,
-    color: '#166534',
+  instructionDesc: {
+    fontSize: Typography.size.caption,
     marginTop: 2,
-    lineHeight: 17,
-  },
-  instructionBoxRejected: {
-    flexDirection: 'row',
-    backgroundColor: '#FEE2E2',
-    padding: 12,
-    borderRadius: 12,
-    gap: 10,
-    marginTop: 6,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
-  },
-  instructionTitleRejected: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#B91C1C',
-  },
-  instructionDescRejected: {
-    fontSize: 12,
-    color: '#991B1B',
-    marginTop: 2,
-    lineHeight: 17,
-  },
-  instructionBoxPending: {
-    flexDirection: 'row',
-    backgroundColor: '#FEF3C7',
-    padding: 12,
-    borderRadius: 12,
-    gap: 10,
-    marginTop: 6,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  instructionTitlePending: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#B45309',
-  },
-  instructionDescPending: {
-    fontSize: 12,
-    color: '#92400E',
-    marginTop: 2,
-    lineHeight: 17,
+    lineHeight: Typography.lineHeight.caption,
   },
   modalClosePrimaryBtn: {
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     paddingVertical: 12,
     alignItems: 'center',
+    marginTop: 8,
   },
   modalClosePrimaryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
 });

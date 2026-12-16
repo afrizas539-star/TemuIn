@@ -11,7 +11,9 @@ import {
   View,
 } from 'react-native';
 
-import { deletePhotoFromStorage, uploadItemPhotoToStorage } from '@/services/supabase/storageService';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { uploadItemPhotoToStorage } from '@/services/supabase/storageService';
 
 interface AdminCameraPickerProps {
   imageUri?: string;
@@ -30,37 +32,28 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
   subtitle = 'Ambil foto fisik barang langsung dengan kamera HP atau pilih dari galeri',
   storageFolder = 'items',
 }) => {
+  const palette = useTheme();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string>('');
-  const [localPreview, setLocalPreview] = useState<string>(imageUri || '');
+  const [optimisticPreview, setOptimisticPreview] = useState<string | null>(null);
 
-  // Sinkronisasi jika prop imageUri berubah dari luar
-  React.useEffect(() => {
-    if (imageUri !== localPreview) {
-      setLocalPreview(imageUri || '');
-    }
-  }, [imageUri]);
+  const displayedPreview = optimisticPreview ?? (imageUri || '');
 
-  /**
-   * Helper proses upload ke Supabase Storage dengan rollback aman jika gagal
-   */
   const processAndUpload = async (pickedUri: string) => {
-    const previousImage = localPreview;
     try {
       setIsUploading(true);
       setUploadStatus('Menyiapkan foto...');
-      setLocalPreview(pickedUri); // Tampilkan preview seketika
+      setOptimisticPreview(pickedUri);
 
       setUploadStatus('Mengunggah ke Supabase Storage...');
       const downloadUrl = await uploadItemPhotoToStorage(pickedUri, storageFolder);
 
-      setLocalPreview(downloadUrl);
+      setOptimisticPreview(null);
       onImageUploaded(downloadUrl);
       Alert.alert('Sukses', 'Foto barang berhasil diunggah ke Supabase Storage.');
     } catch (error: any) {
       console.error('Error saat upload foto:', error);
-      // Jangan menghapus foto lama jika upload pengganti gagal
-      setLocalPreview(previousImage);
+      setOptimisticPreview(null);
       Alert.alert(
         'Upload Foto Gagal',
         error?.message || 'Gagal mengunggah foto ke Supabase Storage. Silakan coba lagi.'
@@ -71,9 +64,6 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
     }
   };
 
-  /**
-   * 1. Ambil Foto langsung via Kamera HP
-   */
   const handleTakePhoto = async () => {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -89,7 +79,6 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
-        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk menekan ukuran file & RAM
         quality: 0.6,
       });
 
@@ -102,9 +91,6 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
     }
   };
 
-  /**
-   * 2. Pilih dari Galeri HP
-   */
   const handlePickFromGallery = async () => {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -120,7 +106,6 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
-        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk menekan ukuran file & RAM
         quality: 0.6,
       });
 
@@ -133,9 +118,6 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
     }
   };
 
-  /**
-   * 3. Hapus Foto
-   */
   const handleRemovePhoto = () => {
     Alert.alert(
       'Hapus Foto',
@@ -146,7 +128,7 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
           text: 'Hapus',
           style: 'destructive',
           onPress: () => {
-            setLocalPreview('');
+            setOptimisticPreview(null);
             onImageRemoved();
           },
         },
@@ -156,97 +138,132 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
 
   return (
     <View style={styles.container}>
-      {localPreview ? (
-        <View style={styles.previewCard}>
+      {displayedPreview ? (
+        <View
+          style={[
+            styles.previewCard,
+            { borderColor: palette.border, backgroundColor: palette.surface },
+          ]}
+        >
           <Image
-            source={{ uri: localPreview }}
+            source={{ uri: displayedPreview }}
             style={styles.previewImage}
             resizeMode="cover"
           />
 
-          {/* Loading Overlay saat sedang mengunggah ke Supabase Storage */}
           {isUploading && (
-            <View style={styles.uploadingOverlay}>
-              <ActivityIndicator size="large" color="#FFFFFF" />
-              <Text style={styles.uploadingText}>{uploadStatus}</Text>
+            <View style={[styles.uploadingOverlay, { backgroundColor: palette.overlay }]}>
+              <ActivityIndicator size="large" color={palette.onPrimary} />
+              <Text style={[styles.uploadingText, { color: palette.onPrimary }]}>
+                {uploadStatus}
+              </Text>
             </View>
           )}
 
-          {/* Status Badge jika foto sudah online di Cloud Storage */}
-          {localPreview.startsWith('http') && !isUploading && (
-            <View style={styles.cloudBadge}>
-              <Ionicons name="cloud-done" size={14} color="#FFFFFF" />
-              <Text style={styles.cloudBadgeText}>Tersimpan di Cloud Storage</Text>
+          {displayedPreview.startsWith('http') && !isUploading && (
+            <View style={[styles.cloudBadge, { backgroundColor: palette.primary }]}>
+              <Ionicons name="cloud-done" size={14} color={palette.onPrimary} />
+              <Text style={[styles.cloudBadgeText, { color: palette.onPrimary }]}>
+                Tersimpan di Cloud
+              </Text>
             </View>
           )}
 
-          {/* Action Buttons: Foto Ulang & Hapus */}
-          <View style={styles.actionRow}>
+          <View
+            style={[
+              styles.actionRow,
+              { backgroundColor: palette.surfaceMuted, borderTopColor: palette.borderMuted },
+            ]}
+          >
             <TouchableOpacity
-              style={[styles.smallBtn, styles.retakeBtn]}
+              style={[
+                styles.smallBtn,
+                { backgroundColor: palette.primaryLight, borderColor: palette.border },
+              ]}
               onPress={handleTakePhoto}
               disabled={isUploading}
               activeOpacity={0.8}
             >
-              <Ionicons name="camera-reverse" size={15} color="#0266B3" />
-              <Text style={styles.retakeBtnText}>Foto Ulang</Text>
+              <Ionicons name="camera-reverse-outline" size={15} color={palette.primary} />
+              <Text style={[styles.smallBtnText, { color: palette.primary }]}>Foto Ulang</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.smallBtn, styles.galleryBtn]}
+              style={[
+                styles.smallBtn,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
               onPress={handlePickFromGallery}
               disabled={isUploading}
               activeOpacity={0.8}
             >
-              <Ionicons name="image-outline" size={15} color="#475569" />
-              <Text style={styles.galleryBtnText}>Ganti dari Galeri</Text>
+              <Ionicons name="image-outline" size={15} color={palette.textSecondary} />
+              <Text style={[styles.smallBtnText, { color: palette.textSecondary }]}>Galeri</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.smallBtn, styles.deleteBtn]}
+              style={[
+                styles.smallBtn,
+                { backgroundColor: palette.dangerLight, borderColor: palette.border },
+              ]}
               onPress={handleRemovePhoto}
               disabled={isUploading}
               activeOpacity={0.8}
             >
-              <Ionicons name="trash-outline" size={15} color="#DC2626" />
-              <Text style={styles.deleteBtnText}>Hapus</Text>
+              <Ionicons name="trash-outline" size={15} color={palette.danger} />
+              <Text style={[styles.smallBtnText, { color: palette.danger }]}>Hapus</Text>
             </TouchableOpacity>
           </View>
         </View>
       ) : (
-        <View style={styles.pickerBox}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="camera" size={28} color="#0266B3" />
-          </View>
+        <View
+          style={[
+            styles.pickerBox,
+            { borderColor: palette.border, backgroundColor: palette.surfaceMuted },
+          ]}
+        >
+          <Ionicons
+            name="camera-outline"
+            size={28}
+            color={palette.primary}
+            style={{ marginBottom: 8 }}
+          />
 
-          <Text style={styles.titleText}>{title}</Text>
-          <Text style={styles.subtitleText}>{subtitle}</Text>
+          <Text style={[styles.titleText, { color: palette.text }]}>{title}</Text>
+          <Text style={[styles.subtitleText, { color: palette.textSecondary }]}>{subtitle}</Text>
 
           {isUploading ? (
             <View style={styles.loadingInline}>
-              <ActivityIndicator size="small" color="#0266B3" />
-              <Text style={styles.loadingInlineText}>{uploadStatus}</Text>
+              <ActivityIndicator size="small" color={palette.primary} />
+              <Text style={[styles.loadingInlineText, { color: palette.primary }]}>
+                {uploadStatus}
+              </Text>
             </View>
           ) : (
             <View style={styles.buttonRow}>
-              {/* Tombol Ambil Foto Kamera */}
               <TouchableOpacity
-                style={styles.primaryCameraBtn}
+                style={[styles.primaryCameraBtn, { backgroundColor: palette.primary }]}
                 onPress={handleTakePhoto}
                 activeOpacity={0.8}
               >
-                <Ionicons name="camera" size={16} color="#FFFFFF" />
-                <Text style={styles.primaryCameraBtnText}>Ambil Foto</Text>
+                <Ionicons name="camera" size={16} color={palette.onPrimary} />
+                <Text style={[styles.primaryCameraBtnText, { color: palette.onPrimary }]}>
+                  Ambil Foto
+                </Text>
               </TouchableOpacity>
 
-              {/* Tombol Pilih dari Galeri */}
               <TouchableOpacity
-                style={styles.secondaryGalleryBtn}
+                style={[
+                  styles.secondaryGalleryBtn,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
                 onPress={handlePickFromGallery}
                 activeOpacity={0.8}
               >
-                <Ionicons name="images-outline" size={16} color="#334155" />
-                <Text style={styles.secondaryGalleryBtnText}>Pilih dari Galeri</Text>
+                <Ionicons name="images-outline" size={16} color={palette.text} />
+                <Text style={[styles.secondaryGalleryBtnText, { color: palette.text }]}>
+                  Galeri
+                </Text>
               </TouchableOpacity>
             </View>
           )}
@@ -258,41 +275,28 @@ export const AdminCameraPicker: React.FC<AdminCameraPickerProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 8,
+    marginVertical: Spacing.two,
   },
   pickerBox: {
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: '#93C5FD',
-    borderRadius: 14,
-    backgroundColor: '#F0F9FF',
-    padding: 20,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
   },
   titleText: {
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
     marginBottom: 4,
     textAlign: 'center',
   },
   subtitleText: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     textAlign: 'center',
-    marginBottom: 14,
-    paddingHorizontal: 12,
-    lineHeight: 16,
+    marginBottom: Spacing.three - 8,
+    paddingHorizontal: Spacing.two,
+    lineHeight: Typography.lineHeight.caption,
   },
   buttonRow: {
     flexDirection: 'row',
@@ -301,44 +305,32 @@ const styles = StyleSheet.create({
   primaryCameraBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0266B3',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     gap: 6,
-    shadowColor: '#0266B3',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
   },
   primaryCameraBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
   secondaryGalleryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     gap: 6,
   },
   secondaryGalleryBtnText: {
-    color: '#334155',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '600',
   },
   previewCard: {
-    borderRadius: 14,
+    borderRadius: AppRadius.medium,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
   },
   previewImage: {
     width: '100%',
@@ -346,79 +338,49 @@ const styles = StyleSheet.create({
   },
   uploadingOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   uploadingText: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
   cloudBadge: {
     position: 'absolute',
     top: 10,
     left: 10,
-    backgroundColor: 'rgba(2, 102, 179, 0.85)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: AppRadius.small,
     gap: 5,
   },
   cloudBadgeText: {
-    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     padding: 10,
     gap: 8,
-    backgroundColor: '#F8FAFC',
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
   smallBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     gap: 4,
   },
-  retakeBtn: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  retakeBtnText: {
-    fontSize: 12,
+  smallBtnText: {
+    fontSize: Typography.size.caption,
     fontWeight: '600',
-    color: '#0266B3',
-  },
-  galleryBtn: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  galleryBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  deleteBtn: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  deleteBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#DC2626',
   },
   loadingInline: {
     flexDirection: 'row',
@@ -427,8 +389,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   loadingInlineText: {
-    fontSize: 12,
-    color: '#0266B3',
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
 });

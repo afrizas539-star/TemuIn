@@ -1,10 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -17,25 +15,24 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AdminCameraPicker } from '@/components/AdminCameraPicker';
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
-import { ImagePickerButton } from '@/components/ImagePickerButton';
 import { InteractiveCampusMapModal } from '@/components/InteractiveCampusMapModal';
-import { isPointInUMMCampus } from '@/constants/campusBoundary';
+import { isPointInUMMCampus, isValidCoordinate } from '@/constants/campusBoundary';
 import { CAMPUS_CATEGORIES } from '@/constants/initialData';
-import { AppRadius, Colors } from '@/constants/theme';
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { apiService } from '@/services/api/apiService';
 import {
   deletePhotoFromStorage,
   isSupabaseStorageUrl,
   uploadItemPhotoToStorage,
 } from '@/services/supabase/storageService';
-import { CampusItem, CampusLocation, ItemType } from '@/types';
+import { CampusLocation, ItemType } from '@/types';
 
-/**
- * Interface untuk input data laporan form mahasiswa (Rubrik: Object menggunakan Interface)
- */
 export interface ReportFormData {
   title: string;
   category: string;
@@ -44,9 +41,6 @@ export interface ReportFormData {
   description: string;
 }
 
-/**
- * Interface draft in-memory untuk mencegah data input hilang saat membuka layar kamera
- */
 interface ReportDraft {
   reportType?: ItemType;
   title: string;
@@ -60,7 +54,6 @@ interface ReportDraft {
   imageUri: string;
 }
 
-// Module-level memory draft agar nilai form tidak hilang saat berpindah ke layar sensor kamera
 let reportFormDraft: ReportDraft = {
   reportType: 'lost',
   title: '',
@@ -73,6 +66,10 @@ let reportFormDraft: ReportDraft = {
   additionalInfo: '',
   imageUri: '',
 };
+
+function patchReportDraft(patch: Partial<ReportDraft>) {
+  reportFormDraft = { ...reportFormDraft, ...patch };
+}
 
 function clearReportDraft() {
   reportFormDraft = {
@@ -89,11 +86,6 @@ function clearReportDraft() {
   };
 }
 
-/**
- * Custom Async Function yang memvalidasi data menggunakan Promise eksplisit
- * dengan fungsi resolve() saat input valid, dan reject() saat ada kesalahan input.
- * (Rubrik: Custom Async Function & Menggunakan fungsi .resolve(), dan .reject())
- */
 function validateReportAsync(data: ReportFormData): Promise<ReportFormData> {
   return new Promise((resolve, reject) => {
     if (!data.title.trim()) {
@@ -112,22 +104,14 @@ function validateReportAsync(data: ReportFormData): Promise<ReportFormData> {
   });
 }
 
-/**
- * PRIORITAS 6 — FITUR MAHASISWA: LAPOR BARANG HILANG
- * 
- * Mahasiswa dapat melaporkan barang yang hilang.
- * Setelah dikirim:
- * - Status Verifikasi: 'Menunggu Verifikasi'
- * - Status Barang: 'DALAM PENCARIAN'
- * - Laporan masuk ke antrean verifikasi Admin/Petugas.
- */
 export default function StudentReportLostScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const { user } = useAuth();
-  const { reportLostItem, addFoundItem } = useCampusData();
+  const { reportLostItem } = useCampusData();
 
-  // Parameter dari layar kamera (Task 03 - Integrasi antar layar)
   const params = useLocalSearchParams<{
     type?: string;
     photoUri?: string;
@@ -140,10 +124,6 @@ export default function StudentReportLostScreen() {
     additionalInfo?: string;
   }>();
 
-  // Mahasiswa hanya diperbolehkan melaporkan barang hilang
-  const reportType: ItemType = 'lost';
-
-  // Form states diinisialisasi dari draft memory agar tidak ter-reset saat pengguna memotret dengan kamera
   const [title, setTitle] = useState(
     () => reportFormDraft.title || (params.title ? String(params.title) : '')
   );
@@ -189,153 +169,89 @@ export default function StudentReportLostScreen() {
       reportFormDraft.imageUri || (params.photoUri ? String(params.photoUri) : '')
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState('');
   const [apiError, setApiError] = useState<unknown>(null);
 
-  // Proses upload foto langsung ke Supabase Storage (folder items/lost)
-  const processAndUploadPhoto = async (localUri: string) => {
-    const previousImage = imageUri;
-    try {
-      setIsUploadingPhoto(true);
-      setUploadStatus('Mengunggah foto ke Supabase Storage...');
-      const downloadUrl = await uploadItemPhotoToStorage(localUri, 'items/lost');
-      updateImageUri(downloadUrl);
-      // Hapus foto lama jika diganti dan foto lama tersimpan di Supabase Storage
+  const lastPhotoParamRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const incomingPhoto = params.photoUri ? String(params.photoUri) : '';
+    if (!incomingPhoto || incomingPhoto === lastPhotoParamRef.current) return;
+    lastPhotoParamRef.current = incomingPhoto;
+    patchReportDraft({ imageUri: incomingPhoto });
+    const timer = setTimeout(() => {
+      setImageUri((prev) => (prev === incomingPhoto ? prev : incomingPhoto));
       if (
-        previousImage &&
-        previousImage !== downloadUrl &&
-        isSupabaseStorageUrl(previousImage)
+        incomingPhoto.startsWith('file://') ||
+        incomingPhoto.startsWith('content://')
       ) {
-        deletePhotoFromStorage(previousImage).catch(() => {});
+        uploadItemPhotoToStorage(incomingPhoto, 'items/lost')
+          .then((downloadUrl) => {
+            setImageUri(downloadUrl);
+            patchReportDraft({ imageUri: downloadUrl });
+          })
+          .catch(() => {});
       }
-      Alert.alert('Sukses', 'Foto barang berhasil diunggah ke Supabase Storage.');
-    } catch (err: any) {
-      Alert.alert('Upload Gagal', err?.message || 'Gagal mengunggah foto ke Supabase Storage.');
-    } finally {
-      setIsUploadingPhoto(false);
-      setUploadStatus('');
-    }
-  };
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [params.photoUri]);
 
   const updateTitle = (val: string) => {
     setTitle(val);
-    reportFormDraft.title = val;
+    patchReportDraft({ title: val });
   };
   const updateCategory = (val: string) => {
     setCategory(val);
-    reportFormDraft.category = val;
+    patchReportDraft({ category: val });
   };
   const updateLocation = (val: string) => {
     setLocation(val);
-    reportFormDraft.location = val;
+    patchReportDraft({ location: val });
   };
   const updateLocationDetail = (loc: CampusLocation) => {
     setLocationDetail(loc);
-    reportFormDraft.locationDetail = loc;
-    updateLocation(loc.address);
+    patchReportDraft({ locationDetail: loc, location: loc.address });
+    setLocation(loc.address);
   };
   const updateFaculty = (val: string) => {
     setFaculty(val);
-    reportFormDraft.faculty = val;
+    patchReportDraft({ faculty: val });
   };
   const updateDate = (val: string) => {
     setDate(val);
-    reportFormDraft.date = val;
+    patchReportDraft({ date: val });
   };
   const updateDescription = (val: string) => {
     setDescription(val);
-    reportFormDraft.description = val;
+    patchReportDraft({ description: val });
   };
   const updateAdditionalInfo = (val: string) => {
     setAdditionalInfo(val);
-    reportFormDraft.additionalInfo = val;
+    patchReportDraft({ additionalInfo: val });
   };
   const updateImageUri = (val: string) => {
     setImageUri(val);
-    reportFormDraft.imageUri = val;
-  };
-
-  // Menerima hasil foto dari layar kamera sensor (Task 03)
-  useEffect(() => {
-    if (params.photoUri) {
-      updateImageUri(params.photoUri);
-    }
-    if (params.title && !title) {
-      updateTitle(params.title);
-    }
-    if (params.category && category !== params.category) {
-      updateCategory(params.category);
-    }
-    if (params.location && !location) {
-      updateLocation(params.location);
-    }
-    if (params.faculty && !faculty) {
-      updateFaculty(params.faculty);
-    }
-    if (params.date && !date) {
-      updateDate(params.date);
-    }
-    if (params.description && !description) {
-      updateDescription(params.description);
-    }
-    if (params.additionalInfo && !additionalInfo) {
-      updateAdditionalInfo(params.additionalInfo);
-    }
-  }, [params]);
-
-  // Memotret langsung menggunakan kamera perangkat dengan upload otomatis ke Supabase Storage
-  const handleDirectCamera = async () => {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert(
-          'Izin Kamera Dibutuhkan',
-          'Aplikasi membutuhkan akses ke kamera untuk memotret barang yang hilang.'
-        );
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        // Optimasi Task 02: Kompresi kualitas foto (0.6) untuk mengurangi ukuran upload & pemakaian RAM
-        quality: 0.6,
-      });
-      if (!result.canceled && result.assets && result.assets[0]?.uri) {
-        await processAndUploadPhoto(result.assets[0].uri);
-      }
-    } catch (e) {
-      console.warn('Gagal memotret langsung:', e);
-    }
+    patchReportDraft({ imageUri: val });
   };
 
   const handleSubmit = () => {
     setApiError(null);
-
-    // Pastikan proses upload foto sudah selesai
-    if (isUploadingPhoto) {
-      Alert.alert(
-        'Upload Foto Sedang Berjalan',
-        'Mohon tunggu hingga proses unggah foto ke Supabase Storage selesai.'
-      );
-      return;
-    }
 
     setIsSubmitting(true);
 
     const studentName = user?.name || 'Mahasiswa Kampus';
     const studentId = user?.id || `mhs-${Date.now()}`;
 
-    // Validasi area kampus UMM
-    if (locationDetail && !isPointInUMMCampus(locationDetail)) {
+    if (
+      locationDetail &&
+      (!isValidCoordinate(locationDetail) || !isPointInUMMCampus(locationDetail))
+    ) {
       setIsSubmitting(false);
       Alert.alert(
-        'Lokasi di Luar Kampus',
-        'Titik lokasi yang Anda pilih berada di luar lingkungan Kampus III UMM. Sesuai ketentuan, hanya laporan di area kampus yang diizinkan.'
+        'Lokasi Tidak Valid',
+        'Titik koordinat tidak valid atau berada di luar lingkungan Kampus III UMM.'
       );
       return;
     }
 
-    // Pastikan URL gambar bukan merupakan path lokal file://
     let finalPhotoUrl = imageUri?.trim();
     if (
       finalPhotoUrl &&
@@ -345,7 +261,6 @@ export default function StudentReportLostScreen() {
         'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?q=80&w=600&auto=format&fit=crop';
     }
 
-    // 03. CREATE: Menggunakan Custom Async Function dengan .then(), .catch(), .finally()
     validateReportAsync({ title, category, location, date, description })
       .then((validForm: ReportFormData) => {
         return apiService
@@ -363,15 +278,11 @@ export default function StudentReportLostScreen() {
           })
           .then((serverItem) => ({ serverSuccess: true, item: serverItem }))
           .catch((apiErr) => {
-            console.warn(
-              '[ReportLost] Server REST API backend belum terjangkau, menyimpan laporan ke Supabase database:',
-              apiErr.message
-            );
+            console.warn('[ReportLost] Fallback ke Supabase:', apiErr.message);
             return { serverSuccess: false, item: null, error: apiErr };
           });
       })
       .then((apiResult) => {
-        // Simpan ke Supabase via CampusDataContext (Hanya Laporan Kehilangan)
         return reportLostItem({
           title: title.trim(),
           category,
@@ -386,37 +297,21 @@ export default function StudentReportLostScreen() {
           reporter: `${studentName} (${user?.nim || 'Mahasiswa'})`,
         }).then(() => apiResult);
       })
-      .then((apiResult) => {
-        // Hapus draft form setelah laporan berhasil disimpan
+      .then(() => {
         clearReportDraft();
-
-        if (apiResult.serverSuccess) {
-          Alert.alert(
-            'Laporan Berhasil Terkirim!',
-            'Laporan kehilangan Anda telah berhasil disimpan ke REST API server dan berstatus "Menunggu Verifikasi" oleh petugas keamanan kampus.',
-            [
-              {
-                text: 'Lihat Status di Beranda',
-                onPress: () => router.replace('/home'),
-              },
-            ]
-          );
-        } else {
-          Alert.alert(
-            'Laporan Berhasil Disimpan!',
-            'Laporan Anda berhasil disimpan di perangkat.\n\nCatatan: Server REST API backend belum terhubung/aktif (jalankan "npm run backend" di terminal jika ingin menyinkronkan ke server). Data laporan tetap aman dan langsung dapat Anda pantau di Beranda.',
-            [
-              {
-                text: 'Buka Beranda',
-                onPress: () => router.replace('/home'),
-              },
-            ]
-          );
-        }
+        Alert.alert(
+          'Laporan Terkirim',
+          'Laporan kehilangan disimpan dengan status Menunggu Verifikasi petugas posko.',
+          [
+            {
+              text: 'Lihat di Beranda',
+              onPress: () => router.replace('/home'),
+            },
+          ]
+        );
       })
       .catch((err: Error) => {
         setApiError(err);
-        Alert.alert('Perhatian', err.message || 'Terjadi kesalahan saat memproses laporan.');
       })
       .finally(() => {
         setIsSubmitting(false);
@@ -426,94 +321,101 @@ export default function StudentReportLostScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       {/* Header Bar */}
       <View
         style={[
           styles.headerBar,
           {
-            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
+            paddingTop: getHeaderTopPadding(insets.top),
           },
         ]}
       >
         <TouchableOpacity
-          style={styles.backBtn}
+          style={[
+            styles.backBtn,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
           onPress={() => router.back()}
           activeOpacity={0.7}
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons name="arrow-back" size={20} color={palette.text} />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Lapor Barang Hilang</Text>
-          <Text style={styles.headerSubtitle}>Universitas Muhammadiyah Malang</Text>
+          <Text style={[styles.headerTitle, { color: palette.text }]}>Lapor Barang Hilang</Text>
+          <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
+            Universitas Muhammadiyah Malang
+          </Text>
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          {
-            paddingBottom: Math.max(insets.bottom + 24, 36),
-          },
+          { paddingBottom: Math.max(insets.bottom + 24, 36) },
         ]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Banner Identitas Formulir Kehilangan (Mahasiswa Resmi UMM) */}
-        <View style={styles.bannerInfoCard}>
-          <Ionicons name="search" size={20} color="#0266B3" />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.bannerInfoTitle}>Layanan Pelaporan Barang Hilang</Text>
-            <Text style={styles.bannerInfoSub}>
-              Publikasikan informasi barang Anda yang hilang di lingkungan Kampus III UMM. Petugas posko keamanan akan memverifikasi dan mencocokkannya dengan barang temuan.
-            </Text>
-          </View>
-        </View>
-
         {/* Verification Info Banner */}
-        <View style={styles.noticeCard}>
-          <Ionicons name="shield-outline" size={22} color="#D97706" />
+        <View
+          style={[
+            styles.noticeCard,
+            { backgroundColor: palette.warningLight, borderColor: palette.warning },
+          ]}
+        >
+          <Ionicons name="shield-outline" size={20} color={palette.warning} />
           <View style={styles.noticeTextWrap}>
-            <Text style={styles.noticeTitle}>
-              {reportType === 'lost' ? 'Alur Verifikasi Laporan Hilang' : 'Laporan Penemuan Barang'}
+            <Text style={[styles.noticeTitle, { color: palette.text }]}>
+              Verifikasi Petugas Sebelum Terbit
             </Text>
-            <Text style={styles.noticeDesc}>
-              {reportType === 'lost'
-                ? 'Setelah submit, laporan berstatus Menunggu Verifikasi oleh petugas kampus untuk mencegah laporan palsu.'
-                : 'Laporan barang temuan akan langsung dipublikasikan agar pemilik aslinya dapat mengajukan klaim.'}
+            <Text style={[styles.noticeDesc, { color: palette.textSecondary }]}>
+              Setelah dikirim, laporan berstatus Menunggu Verifikasi untuk dicek oleh petugas posko keamanan.
             </Text>
           </View>
         </View>
 
         {/* Form Container */}
-        <View style={styles.formCard}>
-          {/* ApiErrorMessage jika terjadi error */}
+        <View
+          style={[
+            styles.formCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <ApiErrorMessage
             error={apiError}
             onRetry={handleSubmit}
             onDismiss={() => setApiError(null)}
           />
 
-          {/* Nama Barang */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>
-              {reportType === 'lost' ? 'Nama Barang Hilang' : 'Nama Barang Ditemukan'} <Text style={styles.req}>*</Text>
+            <Text style={[styles.label, { color: palette.text }]}>
+              Nama Barang Hilang <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <TextInput
-              style={styles.input}
-              placeholder={reportType === 'lost' ? 'Contoh: Dompet Hitam Eiger, KTM Fisip' : 'Contoh: Kunci Motor Honda, Flashdisk Sandisk'}
-              placeholderTextColor="#94A3B8"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
+              placeholder="Contoh: Dompet Hitam Eiger, KTM Fisip"
+              placeholderTextColor={palette.textMuted}
               value={title}
               onChangeText={updateTitle}
             />
           </View>
 
-          {/* Kategori */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>
-              Kategori Barang <Text style={styles.req}>*</Text>
+            <Text style={[styles.label, { color: palette.text }]}>
+              Kategori Barang <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
               {CAMPUS_CATEGORIES.filter((c) => c !== 'Semua').map((cat) => {
@@ -521,14 +423,20 @@ export default function StudentReportLostScreen() {
                 return (
                   <TouchableOpacity
                     key={cat}
-                    style={[styles.categoryChip, isSelected && styles.categoryChipSelected]}
+                    style={[
+                      styles.categoryChip,
+                      {
+                        backgroundColor: isSelected ? palette.primary : palette.surfaceMuted,
+                        borderColor: isSelected ? palette.primary : palette.border,
+                      },
+                    ]}
                     onPress={() => updateCategory(cat)}
-                    activeOpacity={0.7}
+                    activeOpacity={0.75}
                   >
                     <Text
                       style={[
                         styles.categoryChipText,
-                        isSelected && styles.categoryChipTextSelected,
+                        { color: isSelected ? palette.onPrimary : palette.textSecondary },
                       ]}
                     >
                       {cat}
@@ -539,99 +447,135 @@ export default function StudentReportLostScreen() {
             </ScrollView>
           </View>
 
-          {/* BAGIAN 1: LOKASI KEHILANGAN / PENEMUAN */}
           <View style={styles.inputGroup}>
             <View style={styles.locationHeaderRow}>
-              <Text style={styles.label}>
-                {reportType === 'lost' ? 'Lokasi Kehilangan Barang' : 'Lokasi Penemuan Barang'} <Text style={styles.req}>*</Text>
+              <Text style={[styles.label, { color: palette.text, marginBottom: 0 }]}>
+                Lokasi Kehilangan <Text style={{ color: palette.danger }}>*</Text>
               </Text>
-              {/* Tombol Pilih Lokasi pada Peta */}
               <TouchableOpacity
-                style={styles.pickMapBtn}
+                style={[
+                  styles.pickMapBtn,
+                  { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                ]}
                 onPress={() => setShowMapModal(true)}
                 activeOpacity={0.8}
               >
-                <Ionicons name="map" size={14} color="#0266B3" />
-                <Text style={styles.pickMapBtnText}>Pilih Lokasi pada Peta</Text>
+                <Ionicons name="map-outline" size={14} color={palette.primary} />
+                <Text style={[styles.pickMapBtnText, { color: palette.primary }]}>
+                  Pilih di Peta
+                </Text>
               </TouchableOpacity>
             </View>
 
             <TextInput
-              style={styles.input}
-              placeholder="Contoh: GKB 3 Ruang 201, Kantin FEB, atau pilih dari peta..."
-              placeholderTextColor="#94A3B8"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
+              placeholder="Contoh: GKB 3 Ruang 201, Kantin FEB"
+              placeholderTextColor={palette.textMuted}
               value={location}
               onChangeText={updateLocation}
             />
 
-            {/* Informasi Koordinat dan Status Validasi Area Kampus */}
             {locationDetail ? (
-              <View style={styles.locationMetaCard}>
+              <View
+                style={[
+                  styles.locationMetaCard,
+                  { backgroundColor: palette.successLight, borderColor: palette.success },
+                ]}
+              >
                 <View style={styles.locationMetaHeader}>
-                  <Ionicons name="shield-checkmark" size={16} color="#15803D" />
-                  <Text style={styles.locationMetaStatus}>
-                    Status Validasi: Terverifikasi di Kampus III UMM
+                  <Ionicons name="shield-checkmark-outline" size={15} color={palette.success} />
+                  <Text style={[styles.locationMetaStatus, { color: palette.success }]}>
+                    Titik terverifikasi di Kampus III UMM
                   </Text>
                 </View>
-                <Text style={styles.locationMetaCoord}>
-                  Koordinat: {locationDetail.latitude.toFixed(6)}, {locationDetail.longitude.toFixed(6)}
+                <Text style={[styles.locationMetaCoord, { color: palette.text }]}>
+                  {locationDetail.latitude.toFixed(6)}, {locationDetail.longitude.toFixed(6)}
                 </Text>
-                <Text style={styles.locationMetaAddress} numberOfLines={2}>
+                <Text style={[styles.locationMetaAddress, { color: palette.textSecondary }]} numberOfLines={2}>
                   {locationDetail.address}
                 </Text>
               </View>
             ) : (
               <TouchableOpacity
-                style={styles.noLocationPrompt}
+                style={[
+                  styles.noLocationPrompt,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
                 onPress={() => setShowMapModal(true)}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
-                <Ionicons name="information-circle-outline" size={16} color="#0266B3" />
-                <Text style={styles.noLocationPromptText}>
-                  Ketuk <Text style={{ fontWeight: '700' }}>"Pilih Lokasi pada Peta"</Text> untuk memastikan titik berada di lingkungan Kampus III UMM.
+                <Ionicons name="information-circle-outline" size={16} color={palette.primary} />
+                <Text style={[styles.noLocationPromptText, { color: palette.textSecondary }]}>
+                  Ketuk &ldquo;Pilih di Peta&rdquo; untuk menandai titik lokasi di Kampus III UMM.
                 </Text>
               </TouchableOpacity>
             )}
           </View>
 
-          {/* Fakultas / Area Gedung (Opsional) */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>
+            <Text style={[styles.label, { color: palette.text }]}>
               Fakultas / Area Gedung{' '}
-              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '400' }}>(Opsional)</Text>
+              <Text style={[styles.optionalTag, { color: palette.textSecondary }]}>(Opsional)</Text>
             </Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Contoh: Fakultas Teknik, Kantin Pusat"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={faculty}
               onChangeText={updateFaculty}
             />
           </View>
 
-          {/* Tanggal & Waktu */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>
-              Tanggal & Perkiraan Waktu <Text style={styles.req}>*</Text>
+            <Text style={[styles.label, { color: palette.text }]}>
+              Tanggal & Perkiraan Waktu <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Contoh: Hari ini • 14:00 WIB"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={date}
               onChangeText={updateDate}
             />
           </View>
 
-          {/* Deskripsi Barang */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>
-              Deskripsi & Ciri-Ciri Khusus <Text style={styles.req}>*</Text>
+            <Text style={[styles.label, { color: palette.text }]}>
+              Deskripsi & Ciri Khusus <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <TextInput
-              style={[styles.input, styles.textArea]}
+              style={[
+                styles.input,
+                styles.textArea,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Sebutkan warna, merk, stiker, isi di dalam barang, atau tanda unik lainnya..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={description}
               onChangeText={updateDescription}
               multiline
@@ -640,80 +584,80 @@ export default function StudentReportLostScreen() {
             />
           </View>
 
-          {/* Informasi Tambahan */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Informasi Tambahan / Kontak Lain</Text>
+            <Text style={[styles.label, { color: palette.text }]}>
+              Informasi Tambahan / Kontak Lain
+            </Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Nomor WA alternatif atau pesan untuk penemu..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={additionalInfo}
               onChangeText={updateAdditionalInfo}
             />
           </View>
 
-          {/* Foto Barang Jika Ada */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Dokumentasi Foto Barang (Jika Tersedia)</Text>
-            <Text style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>
-              Foto diunggah langsung ke Supabase Storage agar dapat dilihat oleh pengguna di HP lain.
+            <Text style={[styles.label, { color: palette.text }]}>
+              Dokumentasi Foto Barang (Jika Ada)
+            </Text>
+            <Text style={[styles.photoHint, { color: palette.textSecondary }]}>
+              Ambil foto fisik barang langsung dengan kamera HP atau pilih dari galeri untuk diunggah ke Supabase Storage.
             </Text>
 
-            {/* Tombol Ambil Foto Kamera */}
-            <TouchableOpacity
-              style={styles.takePhotoBtn}
-              onPress={handleDirectCamera}
-              activeOpacity={0.8}
-              disabled={isUploadingPhoto}
-            >
-              <Ionicons name="camera" size={18} color="#0266B3" />
-              <Text style={styles.takePhotoBtnText}>Ambil Foto dengan Kamera</Text>
-            </TouchableOpacity>
-
-            <ImagePickerButton
+            <AdminCameraPicker
               imageUri={imageUri}
-              onImageSelected={processAndUploadPhoto}
+              onImageUploaded={(downloadUrl) => {
+                if (
+                  imageUri &&
+                  imageUri !== downloadUrl &&
+                  isSupabaseStorageUrl(imageUri)
+                ) {
+                  deletePhotoFromStorage(imageUri).catch(() => {});
+                }
+                updateImageUri(downloadUrl);
+              }}
               onImageRemoved={() => {
                 if (imageUri && isSupabaseStorageUrl(imageUri)) {
                   deletePhotoFromStorage(imageUri).catch(() => {});
                 }
                 updateImageUri('');
               }}
-              title="Pilih Foto dari Galeri"
-              subtitle="Pilih foto barang jika Anda pernah memfotonya"
+              title="Kamera & Foto Barang"
+              subtitle="Foto kondisi atau ciri fisik barang untuk memudahkan pencarian"
+              storageFolder="items/lost"
             />
-
-            {/* Loading Indicator saat proses upload ke Supabase Storage sedang berlangsung */}
-            {isUploadingPhoto && (
-              <View style={styles.uploadingInlineBox}>
-                <ActivityIndicator size="small" color="#0266B3" />
-                <Text style={styles.uploadingInlineText}>{uploadStatus}</Text>
-              </View>
-            )}
           </View>
 
-          {/* Submit Button */}
           <TouchableOpacity
             style={[
               styles.submitButton,
-              (isSubmitting || isUploadingPhoto) && styles.submitButtonDisabled,
+              { backgroundColor: palette.primary },
+              isSubmitting && styles.submitButtonDisabled,
             ]}
             onPress={handleSubmit}
-            disabled={isSubmitting || isUploadingPhoto}
+            disabled={isSubmitting}
             activeOpacity={0.85}
           >
-            <Ionicons name="paper-plane" size={18} color="#FFFFFF" />
-            <Text style={styles.submitButtonText}>
+            <Ionicons name="paper-plane-outline" size={18} color={palette.onPrimary} />
+            <Text style={[styles.submitButtonText, { color: palette.onPrimary }]}>
               {isSubmitting ? 'Mengirim Laporan...' : 'Kirim Laporan Kehilangan'}
             </Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
-//
-      {/* Modal Peta Interaktif Kampus III UMM */}
+
       <InteractiveCampusMapModal
         visible={showMapModal}
         onClose={() => setShowMapModal(false)}
+        markerKind="lost"
         initialCoordinate={
           locationDetail
             ? { latitude: locationDetail.latitude, longitude: locationDetail.longitude }
@@ -726,86 +670,101 @@ export default function StudentReportLostScreen() {
 }
 
 const styles = StyleSheet.create({
-  bannerInfoCard: {
-    flexDirection: 'row',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    gap: 12,
-    alignItems: 'center',
-  },
-  bannerInfoTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 2,
-  },
-  bannerInfoSub: {
-    fontSize: 11,
-    color: '#475569',
-    lineHeight: 16,
-  },
-  uploadingInlineBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-    backgroundColor: '#EFF6FF',
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  uploadingInlineText: {
-    fontSize: 12,
-    color: '#0266B3',
-    fontWeight: '600',
-  },
-  typeToggleCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  toggleCardLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#334155',
-    marginBottom: 8,
-  },
-  typeBtnRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  typeOptionBtn: {
+  container: {
     flex: 1,
+  },
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    gap: 12,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
-    gap: 6,
+    alignItems: 'center',
   },
-  typeOptionBtnActiveLost: {
-    backgroundColor: '#DC2626',
+  headerTitleWrap: {
+    flex: 1,
   },
-  typeOptionBtnActiveFound: {
-    backgroundColor: '#16A34A',
-  },
-  typeOptionText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  typeOptionTextActive: {
-    color: '#FFFFFF',
+  headerTitle: {
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
     fontWeight: '700',
+  },
+  headerSubtitle: {
+    fontSize: Typography.size.caption,
+  },
+  scrollContent: {
+    padding: Spacing.three,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    borderRadius: AppRadius.medium,
+    padding: 12,
+    borderWidth: 1,
+    gap: 10,
+    alignItems: 'center',
+    marginBottom: Spacing.three,
+  },
+  noticeTextWrap: {
+    flex: 1,
+  },
+  noticeTitle: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
+  },
+  noticeDesc: {
+    fontSize: Typography.size.caption,
+    marginTop: 2,
+    lineHeight: Typography.lineHeight.caption,
+  },
+  formCard: {
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
+    borderWidth: 1,
+  },
+  inputGroup: {
+    marginBottom: Spacing.three,
+  },
+  label: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  optionalTag: {
+    fontSize: Typography.size.caption - 1,
+    fontWeight: '400',
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: AppRadius.small,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: Typography.size.body,
+  },
+  textArea: {
+    minHeight: 92,
+  },
+  chipScroll: {
+    flexDirection: 'row',
+    marginTop: 2,
+  },
+  categoryChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: AppRadius.small,
+    marginRight: 8,
+    borderWidth: 1,
+  },
+  categoryChipText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '600',
   },
   locationHeaderRow: {
     flexDirection: 'row',
@@ -816,24 +775,19 @@ const styles = StyleSheet.create({
   pickMapBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 10,
     paddingVertical: 5,
     gap: 4,
   },
   pickMapBtnText: {
-    fontSize: 11,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#0266B3',
   },
   locationMetaCard: {
-    backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     padding: 10,
     marginTop: 6,
     gap: 2,
@@ -845,204 +799,48 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   locationMetaStatus: {
-    fontSize: 11,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#15803D',
   },
   locationMetaCoord: {
-    fontSize: 11,
-    color: '#166534',
+    fontSize: Typography.size.caption - 1,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   locationMetaAddress: {
-    fontSize: 11,
-    color: '#475569',
+    fontSize: Typography.size.caption - 1,
   },
   noLocationPrompt: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     padding: 8,
     marginTop: 6,
     gap: 6,
   },
   noLocationPromptText: {
-    fontSize: 11,
-    color: '#475569',
+    fontSize: Typography.size.caption - 1,
     flex: 1,
-    lineHeight: 15,
+    lineHeight: Typography.lineHeight.caption,
   },
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    gap: 12,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitleWrap: {
-    flex: 1,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  headerSubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  scrollContent: {
-    padding: 16,
-  },
-  noticeCard: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFBEB',
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    gap: 12,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  noticeTextWrap: {
-    flex: 1,
-  },
-  noticeTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#92400E',
-  },
-  noticeDesc: {
-    fontSize: 11,
-    color: '#78350F',
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  bold: {
-    fontWeight: '700',
-  },
-  formCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  inputGroup: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#334155',
-    marginBottom: 6,
-  },
-  req: {
-    color: '#DC2626',
-  },
-  input: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#0F172A',
-  },
-  textArea: {
-    minHeight: 90,
-  },
-  chipScroll: {
-    flexDirection: 'row',
-    marginTop: 4,
-  },
-  categoryChip: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  categoryChipSelected: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#2563EB',
-  },
-  categoryChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  categoryChipTextSelected: {
-    color: '#2563EB',
-    fontWeight: '700',
+  photoHint: {
+    fontSize: Typography.size.caption - 1,
+    marginBottom: 8,
   },
   submitButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 8,
-    marginTop: 10,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 3,
+    marginTop: Spacing.two,
   },
   submitButtonDisabled: {
     opacity: 0.6,
   },
   submitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  takePhotoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#E8F2FA',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginBottom: 8,
-    gap: 8,
-  },
-  takePhotoBtnText: {
-    fontSize: 13,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#0266B3',
   },
 });

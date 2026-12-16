@@ -186,7 +186,7 @@ export const CampusDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         date: itemData.date,
         image: itemData.image,
         additionalInfo: itemData.additionalInfo,
-        userId: itemData.userId || 'admin-1',
+        userId: itemData.userId || '',
         reporter: itemData.reporter,
         faculty: itemData.faculty,
       });

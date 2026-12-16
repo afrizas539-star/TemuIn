@@ -10,7 +10,9 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { ConnectionState, useNetwork } from '@/context/NetworkContext';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useNetwork } from '@/context/NetworkContext';
+import { useTheme } from '@/hooks/use-theme';
 
 interface ConnectionStatusProps {
   showOfflineNotice?: boolean;
@@ -25,11 +27,9 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
 }) => {
   const {
     connectionState,
-    isDeviceConnected,
-    isBackendReachable,
     recheckConnection,
-    serverUrl,
   } = useNetwork();
+  const palette = useTheme();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -44,53 +44,46 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
     switch (connectionState) {
       case 'online':
         return {
-          dotColor: '#10B981', // Hijau
-          textColor: '#065F46',
-          bgColor: '#ECFDF5',
-          borderColor: '#A7F3D0',
-          icon: 'checkmark-circle' as const,
+          dotColor: palette.success,
+          textColor: palette.success,
+          bgColor: palette.successLight,
+          borderColor: palette.border,
           label: 'Online',
           description: 'Terhubung ke server TemuIn UMM',
         };
       case 'connecting':
         return {
-          dotColor: '#F59E0B', // Kuning / Amber
-          textColor: '#92400E',
-          bgColor: '#FFFBEB',
-          borderColor: '#FDE68A',
-          icon: 'sync' as const,
+          dotColor: palette.warning,
+          textColor: palette.warning,
+          bgColor: palette.warningLight,
+          borderColor: palette.border,
           label: 'Menghubungkan...',
-          description: 'Memeriksa koneksi ke server backend...',
+          description: 'Memeriksa koneksi ke server...',
         };
       case 'server_unavailable':
         return {
-          dotColor: '#EA580C', // Oranye
-          textColor: '#9A3412',
-          bgColor: '#FFF7ED',
-          borderColor: '#FFEDD5',
-          icon: 'alert-circle' as const,
-          label: 'Server tidak tersedia',
-          description:
-            'Jaringan perangkat aktif, tetapi server TemuIn belum dapat dijangkau.',
+          dotColor: palette.warning,
+          textColor: palette.warning,
+          bgColor: palette.warningLight,
+          borderColor: palette.warning,
+          label: 'Server Lokal Mati',
+          description: 'Internet aktif, namun server REST lokal belum terjangkau.',
         };
       case 'offline':
       default:
         return {
-          dotColor: '#EF4444', // Merah
-          textColor: '#991B1B',
-          bgColor: '#FEF2F2',
-          borderColor: '#FECACA',
-          icon: 'cloud-offline' as const,
+          dotColor: palette.danger,
+          textColor: palette.danger,
+          bgColor: palette.dangerLight,
+          borderColor: palette.danger,
           label: 'Offline',
-          description: 'Tidak ada koneksi jaringan (Wi-Fi atau Data Seluler).',
+          description: 'Periksa Wi-Fi atau data seluler, lalu ketuk untuk coba lagi.',
         };
     }
   };
 
   const config = getStatusConfig();
 
-  // Mode Compact: HANYA me-render pill mini (tanpa banner ekspansif)
-  // Ini mencegah layout breaking di header/greeting row
   if (compact) {
     return (
       <TouchableOpacity
@@ -122,14 +115,12 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
     );
   }
 
-  // Mode Full: Pill + Banner Pemberitahuan jika server tidak tersedia atau offline
   const shouldShowBanner =
     showOfflineNotice &&
     (connectionState === 'offline' || connectionState === 'server_unavailable');
 
   return (
     <View style={[styles.fullWrapper, style]}>
-      {/* Pill Status */}
       <TouchableOpacity
         onPress={handleManualCheck}
         activeOpacity={0.7}
@@ -162,7 +153,6 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
         />
       </TouchableOpacity>
 
-      {/* Banner Informasi Gangguan Koneksi */}
       {shouldShowBanner && (
         <View
           style={[
@@ -183,10 +173,10 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
             <Text style={[styles.noticeTitle, { color: config.textColor }]}>
               {connectionState === 'offline'
                 ? 'Mode Offline Aktif'
-                : 'Server Backend Tidak Tersedia'}
+                : 'Server REST Lokal Tidak Aktif'}
             </Text>
             <Text style={[styles.noticeDesc, { color: config.textColor }]}>
-              {config.description} Data ditampilkan dari cache lokal.
+              {config.description} Data tersimpan ditampilkan dari cache.
             </Text>
           </View>
           <TouchableOpacity
@@ -194,7 +184,7 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
             style={[styles.retryChip, { backgroundColor: config.dotColor }]}
             activeOpacity={0.8}
           >
-            <Text style={styles.retryChipText}>Coba</Text>
+            <Text style={[styles.retryChipText, { color: palette.onPrimary }]}>Coba</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -203,25 +193,21 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({
 };
 
 const styles = StyleSheet.create({
-  // Compact styles
   compactPill: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 14,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
     gap: 5,
     alignSelf: 'flex-start',
     maxWidth: 160,
   },
   compactStatusText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.1,
   },
-
-  // Full styles
   fullWrapper: {
     width: '100%',
     marginVertical: 4,
@@ -232,7 +218,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
     alignSelf: 'flex-start',
     gap: 8,
@@ -248,22 +234,21 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: Typography.size.caption - 1,
     fontWeight: '700',
-    letterSpacing: 0.2,
   },
   refreshIcon: {
-    opacity: 0.7,
+    opacity: 0.8,
     marginLeft: 2,
   },
   noticeCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginTop: 8,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    marginTop: Spacing.two,
     gap: 10,
     width: '100%',
   },
@@ -274,25 +259,23 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   noticeTitle: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   noticeDesc: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: Typography.size.caption - 1,
+    lineHeight: Typography.lineHeight.caption,
     marginTop: 2,
-    opacity: 0.9,
   },
   retryChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
     alignItems: 'center',
     justifyContent: 'center',
   },
   retryChipText: {
-    color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: Typography.size.caption - 1,
     fontWeight: '700',
   },
 });

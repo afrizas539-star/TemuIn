@@ -10,7 +10,9 @@ import {
   View,
 } from 'react-native';
 
+import { AppRadius } from '@/constants/theme';
 import { usePerfBeforeMode } from '@/hooks/use-render-count';
+import { useTheme } from '@/hooks/use-theme';
 
 export const DEFAULT_LOST_IMAGE_PLACEHOLDER =
   'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?q=80&w=600&auto=format&fit=crop';
@@ -39,37 +41,25 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   resizeMode = 'cover',
   accessibilityLabel,
 }) => {
+  const palette = useTheme();
   const beforeMode = usePerfBeforeMode();
   const defaultPlaceholder =
     fallbackType === 'found'
       ? DEFAULT_FOUND_IMAGE_PLACEHOLDER
       : DEFAULT_LOST_IMAGE_PLACEHOLDER;
 
-  // Jika URI kosong atau berupa URI file:// lokal (dari HP lain), langsung gunakan placeholder resmi
-  const isLocalFileUri = typeof uri === 'string' && (uri.startsWith('file://') || uri.startsWith('content://'));
-  const initialUri = uri && !isLocalFileUri ? uri : defaultPlaceholder;
+  const isLocalFileUri =
+    typeof uri === 'string' && (uri.startsWith('file://') || uri.startsWith('content://'));
+  const resolvedSourceUri = uri && !isLocalFileUri ? uri : defaultPlaceholder;
 
-  const [currentUri, setCurrentUri] = useState<string>(initialUri);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [hasError, setHasError] = useState<boolean>(false);
 
-  // Perbarui currentUri jika prop uri berubah dari luar
-  React.useEffect(() => {
-    const isLocal = typeof uri === 'string' && (uri.startsWith('file://') || uri.startsWith('content://'));
-    if (!uri || isLocal) {
-      setCurrentUri(defaultPlaceholder);
-      setHasError(false);
-    } else {
-      setCurrentUri(uri);
-      setHasError(false);
-    }
-  }, [uri, defaultPlaceholder]);
+  const hasError = failedUri === resolvedSourceUri;
+  const currentUri = hasError ? defaultPlaceholder : resolvedSourceUri;
 
   const handleError = () => {
-    if (!hasError) {
-      setHasError(true);
-      setCurrentUri(defaultPlaceholder);
-    }
+    setFailedUri(resolvedSourceUri);
     setIsLoading(false);
   };
 
@@ -81,7 +71,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
         : 'cover';
 
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, { backgroundColor: palette.surfaceMuted }, style]}>
       {/* Optimasi Task 02: Menggunakan expo-image dengan cache memory-disk agar foto katalog tidak di-decode ulang saat scroll */}
       <ExpoImage
         source={{ uri: currentUri }}
@@ -97,18 +87,18 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 
       {/* Loading Indicator saat gambar sedang diunduh dari internet / Supabase Storage */}
       {isLoading && (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="small" color="#0266B3" />
+        <View style={[styles.loadingOverlay, { backgroundColor: palette.overlay }]}>
+          <ActivityIndicator size="small" color={palette.primary} />
         </View>
       )}
 
       {/* Indikator visual jika gambar menggunakan placeholder default */}
       {(hasError || isLocalFileUri || !uri) && (
-        <View style={styles.placeholderBadge}>
+        <View style={[styles.placeholderBadge, { backgroundColor: palette.cameraOverlay }]}>
           <Ionicons
             name={fallbackType === 'found' ? 'gift-outline' : 'search-outline'}
             size={12}
-            color="#FFFFFF"
+            color={palette.onPrimary}
           />
         </View>
       )}
@@ -118,7 +108,6 @@ export const SafeImage: React.FC<SafeImageProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#F1F5F9',
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'center',
@@ -126,7 +115,6 @@ const styles = StyleSheet.create({
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(241, 245, 249, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -134,9 +122,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 6,
     right: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.6)',
     paddingHorizontal: 6,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: AppRadius.small,
   },
 });

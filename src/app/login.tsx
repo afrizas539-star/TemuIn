@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -17,27 +17,22 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
+import { AppRadius, getHeaderTopPadding, MaxContentWidth, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/hooks/use-theme';
 
-/**
- * SATU HALAMAN LOGIN — Role ditentukan otomatis dari data akun
- *
- * Alur:
- * Input Email → Input Password → Login
- * → Sistem membaca role akun
- * → Jika role = 'admin'  → Dashboard Admin (/admin/dashboard)
- * → Jika role = 'student' → Dashboard Mahasiswa (/home)
- */
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const {
     login,
     isLoadingAuth,
     isSubmitting: authSubmitting,
   } = useAuth();
 
-  // Form states
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -46,21 +41,17 @@ export default function LoginScreen() {
 
   const isSubmitting = localSubmitting || authSubmitting;
 
-  /**
-   * Fungsi Login Gabungan: Mahasiswa dan Petugas/Admin menggunakan halaman dan fungsi yang sama.
-   * Role ditentukan otomatis dari profil Supabase tepercaya berdasarkan UID autentikasi.
-   */
   const handleLogin = async () => {
     setApiError(null);
 
     const trimmedId = identifier.trim();
 
     if (!trimmedId) {
-      setApiError('Silakan masukkan email kampus terdaftar (@webmail.umm.ac.id atau @umm.ac.id).');
+      setApiError('Masukkan email kampus terdaftar (@webmail.umm.ac.id atau @umm.ac.id).');
       return;
     }
     if (!password) {
-      setApiError('Silakan masukkan kata sandi akun Anda.');
+      setApiError('Masukkan kata sandi akun Anda.');
       return;
     }
 
@@ -69,14 +60,13 @@ export default function LoginScreen() {
 
       const res = await login(trimmedId, password);
       if (res.success) {
-        // Pengarahan otomatis berdasarkan role Supabase
         if (res.role === 'admin' || res.role === 'super_admin') {
           router.replace('/admin/dashboard');
         } else {
           router.replace('/home');
         }
       } else {
-        setApiError(res.message || 'Login gagal. Periksa kembali email dan kata sandi Anda.');
+        setApiError(res.message || 'Email atau kata sandi tidak sesuai. Periksa kembali lalu coba lagi.');
       }
     } catch (err) {
       setApiError(err);
@@ -85,154 +75,182 @@ export default function LoginScreen() {
     }
   };
 
-
-
   if (isLoadingAuth) {
     return (
-      <View style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color="#2563EB" />
+      <View style={[styles.container, styles.center, { backgroundColor: palette.background }]}>
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + 16, Platform.OS === 'android' ? 36 : 24),
-            paddingBottom: Math.max(insets.bottom + 20, 30),
+            paddingTop: getHeaderTopPadding(insets.top, 16),
+            paddingBottom: Math.max(insets.bottom + 24, 32),
           },
         ]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Header Branding */}
-        <View style={styles.header}>
-          <View style={styles.logoRow}>
-            <View style={styles.logoBadge}>
+        <View style={styles.innerWrap}>
+          {/* Header Branding — terpusat */}
+          <View style={styles.header}>
+            <View
+              style={[
+                styles.logoBadge,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
               <Image
                 source={require('@/assets/images/logo-temuin.png')}
                 style={styles.logoImage}
                 resizeMode="contain"
               />
             </View>
-            <View style={styles.brandTextWrap}>
-              <Text style={styles.brandTitle}>
-                Temu<Text style={styles.brandHighlight}>In</Text>
-              </Text>
-              <Text style={styles.brandSubtitle}>Universitas Muhammadiyah Malang</Text>
-              <Text style={styles.brandTagline}>Temukan • Laporkan • Bertemu</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Tagline Card */}
-        <View style={styles.taglineCard}>
-          <Ionicons name="shield-checkmark" size={20} color="#0266B3" />
-          <View style={styles.taglineTextWrap}>
-            <Text style={styles.taglineTitle}>Portal Layanan Lost & Found</Text>
-            <Text style={styles.taglineDesc}>
-              Akses terpadu bagi mahasiswa dan petugas Universitas Muhammadiyah Malang.
+            <Text style={[styles.brandTitle, { color: palette.text }]}>TemuIn UMM</Text>
+            <Text style={[styles.brandSubtitle, { color: palette.textSecondary }]}>
+              Portal Lost & Found Universitas Muhammadiyah Malang
             </Text>
           </View>
-        </View>
 
-        {/* Form Card */}
-        <View style={styles.formCard}>
-          <Text style={styles.formTitle}>Masuk ke Akun TemuIn</Text>
-          <Text style={{ fontSize: 12, color: '#64748B', marginBottom: 16, lineHeight: 18 }}>
-            Gunakan email resmi kampus UMM Anda (@webmail.umm.ac.id untuk mahasiswa atau @umm.ac.id untuk petugas). Sistem akan mengarahkan dashboard secara otomatis sesuai role Anda.
-          </Text>
+          {/* Form Card */}
+          <View
+            style={[
+              styles.formCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.formTitle, { color: palette.text }]}>Masuk ke Akun</Text>
+            <Text style={[styles.formHint, { color: palette.textSecondary }]}>
+              Gunakan email @webmail.umm.ac.id (mahasiswa) atau @umm.ac.id (petugas posko).
+            </Text>
 
-          {/* Reusable HTTP & API Error Display */}
-          <ApiErrorMessage
-            error={apiError}
-            onRetry={handleLogin}
-            onDismiss={() => setApiError(null)}
-          />
+            <ApiErrorMessage
+              error={apiError}
+              onRetry={handleLogin}
+              onDismiss={() => setApiError(null)}
+            />
 
-          {/* Email / NIM Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Email Kampus / Akun UMM</Text>
-            <View style={styles.inputWrap}>
-              <Ionicons name="mail-outline" size={20} color="#64748B" />
-              <TextInput
-                style={styles.textInput}
-                placeholder="nama@webmail.umm.ac.id atau nama@umm.ac.id"
-                placeholderTextColor="#94A3B8"
-                value={identifier}
-                onChangeText={setIdentifier}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoCorrect={false}
-              />
-            </View>
-          </View>
-
-          {/* Password Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Kata Sandi (Password)</Text>
-            <View style={styles.inputWrap}>
-              <Ionicons name="lock-closed-outline" size={20} color="#64748B" />
-              <TextInput
-                style={styles.textInput}
-                placeholder="Masukkan kata sandi akun"
-                placeholderTextColor="#94A3B8"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-                autoCorrect={false}
-              />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={10}>
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color="#94A3B8"
+            {/* Email Input */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Email Kampus</Text>
+              <View
+                style={[
+                  styles.inputWrap,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="mail-outline" size={18} color={palette.textSecondary} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="nama@webmail.umm.ac.id"
+                  placeholderTextColor={palette.textMuted}
+                  value={identifier}
+                  onChangeText={setIdentifier}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  autoCorrect={false}
+                  editable={!isSubmitting}
                 />
+              </View>
+            </View>
+
+            {/* Password Input */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>Kata Sandi</Text>
+              <View
+                style={[
+                  styles.inputWrap,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
+              >
+                <Ionicons name="lock-closed-outline" size={18} color={palette.textSecondary} />
+                <TextInput
+                  style={[styles.textInput, { color: palette.text }]}
+                  placeholder="Masukkan kata sandi"
+                  placeholderTextColor={palette.textMuted}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCorrect={false}
+                  editable={!isSubmitting}
+                />
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={10}>
+                  <Ionicons
+                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={palette.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Submit Button */}
+            <TouchableOpacity
+              style={[
+                styles.submitBtn,
+                { backgroundColor: palette.primary },
+                isSubmitting && styles.submitBtnDisabled,
+              ]}
+              onPress={handleLogin}
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color={palette.onPrimary} size="small" />
+              ) : (
+                <>
+                  <Text style={[styles.submitBtnText, { color: palette.onPrimary }]}>Masuk</Text>
+                  <Ionicons name="arrow-forward" size={18} color={palette.onPrimary} />
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Sign Up Link */}
+            <View style={styles.registerRow}>
+              <Text style={[styles.registerPrompt, { color: palette.textSecondary }]}>
+                Belum punya akun mahasiswa?{' '}
+              </Text>
+              <TouchableOpacity
+                onPress={() => router.push('/register' as any)}
+                disabled={isSubmitting}
+              >
+                <Text style={[styles.registerLink, { color: palette.primary }]}>
+                  Daftar Akun
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Submit Button */}
-          <TouchableOpacity
-            style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
-            onPress={handleLogin}
-            disabled={isSubmitting}
-            activeOpacity={0.85}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <>
-                <Text style={styles.submitBtnText}>Masuk ke Sistem</Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-              </>
-            )}
-          </TouchableOpacity>
-
-          {/* Sign Up Link */}
-          <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 16 }}>
-            <Text style={{ fontSize: 13, color: '#64748B' }}>Belum punya akun mahasiswa? </Text>
-            <TouchableOpacity onPress={() => router.push('/register' as any)} disabled={isSubmitting}>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#0266B3' }}>
-                Daftar Akun
+          {/* Footer Link untuk Petugas & Catatan Keamanan */}
+          <View style={styles.footerBlock}>
+            <TouchableOpacity
+              onPress={() => router.push('/admin/login' as any)}
+              style={styles.adminLoginLink}
+              disabled={isSubmitting}
+            >
+              <Ionicons name="shield-outline" size={15} color={palette.textSecondary} />
+              <Text style={[styles.adminLoginText, { color: palette.textSecondary }]}>
+                Portal Login Khusus Petugas (@umm.ac.id)
               </Text>
             </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* Security Notice */}
-        <View style={styles.securityNotice}>
-          <Ionicons name="lock-closed" size={14} color="#059669" />
-          <Text style={styles.securityNoticeText}>
-            Sesi login tersimpan secara aman dengan SecureStore.
-          </Text>
+            <View style={styles.securityNotice}>
+              <Ionicons name="lock-closed-outline" size={13} color={palette.success} />
+              <Text style={[styles.securityNoticeText, { color: palette.textSecondary }]}>
+                Sesi login tersimpan terenkripsi di perangkat.
+              </Text>
+            </View>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -242,188 +260,148 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   center: {
     justifyContent: 'center',
     alignItems: 'center',
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.three,
+  },
+  innerWrap: {
+    width: '100%',
+    maxWidth: Math.min(MaxContentWidth, 420),
+    alignItems: 'center',
   },
   header: {
-    marginBottom: 20,
-  },
-  logoRow: {
-    flexDirection: 'row',
+    width: '100%',
     alignItems: 'center',
-    gap: 14,
+    marginBottom: Spacing.four,
   },
   logoBadge: {
     width: 64,
     height: 64,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+    borderRadius: AppRadius.medium,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0266B3',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
-    padding: 4,
+    marginBottom: Spacing.two + 4,
+    padding: 6,
   },
   logoImage: {
     width: '100%',
     height: '100%',
   },
-  brandTextWrap: {
-    flex: 1,
-  },
   brandTitle: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: '#0F172A',
+    fontSize: Typography.size.hero,
+    lineHeight: Typography.lineHeight.hero,
+    fontWeight: '700',
     letterSpacing: -0.5,
-  },
-  brandHighlight: {
-    color: '#F58220',
+    textAlign: 'center',
   },
   brandSubtitle: {
-    fontSize: 12,
-    color: '#1E293B',
-    fontWeight: '700',
-    marginTop: 1,
-  },
-  brandTagline: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  taglineCard: {
-    flexDirection: 'row',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    gap: 12,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  taglineTextWrap: {
-    flex: 1,
-  },
-  taglineTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  taglineDesc: {
-    fontSize: 11,
-    color: '#475569',
-    marginTop: 2,
-    lineHeight: 16,
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
+    marginTop: 4,
+    textAlign: 'center',
   },
   formCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 20,
+    width: '100%',
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three + 4,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-    marginBottom: 18,
+    marginBottom: Spacing.three,
   },
   formTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 16,
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
+    marginBottom: 4,
+    textAlign: 'center',
   },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FEE2E2',
-    padding: 10,
-    borderRadius: 8,
-    gap: 8,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
-  },
-  errorText: {
-    fontSize: 12,
-    color: '#B91C1C',
-    flex: 1,
-    fontWeight: '600',
+  formHint: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    marginBottom: Spacing.three,
+    textAlign: 'center',
   },
   inputGroup: {
-    marginBottom: 16,
+    marginBottom: Spacing.three,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#334155',
     marginBottom: 6,
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
+    borderWidth: 1,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 12,
     height: 48,
     gap: 10,
   },
   textInput: {
     flex: 1,
-    fontSize: 14,
-    color: '#0F172A',
+    fontSize: Typography.size.body,
+    paddingVertical: 0,
   },
   submitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     gap: 8,
-    marginTop: 6,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
+    marginTop: Spacing.one,
   },
   submitBtnDisabled: {
-    opacity: 0.65,
+    opacity: 0.6,
   },
   submitBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
-
+  registerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: Spacing.three,
+  },
+  registerPrompt: {
+    fontSize: Typography.size.body,
+  },
+  registerLink: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
+  },
+  footerBlock: {
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  adminLoginLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+  },
+  adminLoginText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '600',
+  },
   securityNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
+    paddingVertical: 4,
   },
   securityNoticeText: {
-    fontSize: 11,
-    color: '#065F46',
-    fontWeight: '500',
-    textAlign: 'center',
+    fontSize: Typography.size.caption,
   },
 });

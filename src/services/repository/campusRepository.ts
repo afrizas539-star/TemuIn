@@ -23,6 +23,7 @@ import {
   UserRole,
   VerificationStatus,
 } from '@/types';
+import { toIsoTimestamp } from '@/utils/dateFormat';
 
 /**
  * CampusRepository â€” Supabase Edition
@@ -363,6 +364,12 @@ class CampusRepository {
       }
     }
 
+    if (newStatus === 'DIAMBIL / SELESAI' || newStatus === 'SELESAI') {
+      updatedFields.isResolved = true;
+    } else if (newStatus === 'TERSEDIA' || newStatus === 'DALAM PENCARIAN') {
+      updatedFields.isResolved = false;
+    }
+
     await updateItemInDatabase(itemId, updatedFields);
   }
 
@@ -430,10 +437,7 @@ class CampusRepository {
       const newClaimData: Omit<ClaimRequest, 'id'> = {
         ...claimData,
         status: 'Menunggu Verifikasi',
-        createdAt:
-          'Hari ini â€¢ ' +
-          new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) +
-          ' WIB',
+        createdAt: toIsoTimestamp(),
       };
 
       const newClaim = await addClaimToDatabase(newClaimData);
@@ -463,32 +467,89 @@ class CampusRepository {
     adminName?: string
   ): Promise<{ success: boolean; message?: string }> {
     try {
-      const targetClaim = _claims.find((c) => c.id === claimId);
+      let targetClaim = _claims.find((c) => c.id === claimId);
+      if (!targetClaim) {
+        const latestClaims = await getAllClaimsFromDatabase();
+        if (latestClaims.length > 0) {
+          _claims = latestClaims;
+          targetClaim = _claims.find((c) => c.id === claimId);
+        }
+      }
+
       if (!targetClaim) {
         return { success: false, message: 'Klaim tidak ditemukan.' };
       }
 
+      const authState = await getActiveAuth();
+      const resolvedAdminName =
+        adminName?.trim() || authState.user?.name || 'Petugas Keamanan Kampus';
+      const verifiedAtIso = toIsoTimestamp();
+      const resolvedNotes =
+        adminNotes?.trim() ||
+        (approved
+          ? 'Klaim disetujui. Identitas KTM/KTP cocok.'
+          : 'Bukti identitas atau deskripsi barang tidak cocok.');
+
       const newClaimStatus: ClaimStatus = approved ? 'Terverifikasi' : 'Klaim Ditolak';
       await updateClaimInDatabase(claimId, {
         status: newClaimStatus,
-        adminNotes:
-          adminNotes ||
-          (approved
-            ? 'Klaim disetujui. Identitas KTM/KTP cocok.'
-            : 'Bukti identitas atau deskripsi barang tidak cocok.'),
-        verifiedAt:
-          new Date().toLocaleDateString('id-ID') +
-          ' â€¢ ' +
-          new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) +
-          ' WIB',
-        verifiedBy: adminName || 'Petugas Keamanan Kampus',
+        adminNotes: resolvedNotes,
+        verifiedAt: verifiedAtIso,
+        verifiedBy: resolvedAdminName,
       });
 
-      if (approved) {
-        await this.updateItemStatus(targetClaim.itemId, 'DIAMBIL / SELESAI');
-      } else {
-        await this.updateItemStatus(targetClaim.itemId, 'TERSEDIA');
-      }
+      const nextItemStatus: ItemStatus = approved ? 'DIAMBIL / SELESAI' : 'TERSEDIA';
+      await this.updateItemStatus(targetClaim.itemId, nextItemStatus);
+
+      // Perbarui cache lokal segera sambil menunggu event Supabase Realtime
+      _claims = _claims.map((c) =>
+        c.id === claimId
+          ? {
+            ...c,
+            status: newClaimStatus,
+            adminNotes: resolvedNotes,
+            verifiedAt: verifiedAtIso,
+            verifiedBy: resolvedAdminName,
+          }
+          : c
+      );
+      _items = _items.map((item) =>
+        item.id === targetClaim.itemId
+          ? {
+            ...item,
+            status: nextItemStatus,
+            statusColor: STATUS_COLORS[nextItemStatus]?.text || item.statusColor,
+            foundStatus: nextItemStatus === 'DIAMBIL / SELESAI' ? 'DIAMBIL / SELESAI' : 'TERSEDIA',
+            isResolved: approved,
+          }
+          : item
+      );
+      _notifyListeners();
+
+      // Perbarui cache lokal segera sambil menunggu event Supabase Realtime
+      _claims = _claims.map((c) =>
+        c.id === claimId
+          ? {
+            ...c,
+            status: newClaimStatus,
+            adminNotes: resolvedNotes,
+            verifiedAt: verifiedAtIso,
+            verifiedBy: resolvedAdminName,
+          }
+          : c
+      );
+      _items = _items.map((item) =>
+        item.id === targetClaim.itemId
+          ? {
+            ...item,
+            status: nextItemStatus,
+            statusColor: STATUS_COLORS[nextItemStatus]?.text || item.statusColor,
+            foundStatus: nextItemStatus === 'DIAMBIL / SELESAI' ? 'DIAMBIL / SELESAI' : 'TERSEDIA',
+            isResolved: approved,
+          }
+          : item
+      );
+      _notifyListeners();
 
       return {
         success: true,
@@ -496,9 +557,12 @@ class CampusRepository {
           ? 'Klaim disetujui! Barang siap diserahkan kepada mahasiswa.'
           : 'Klaim ditolak.',
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error('[CampusRepository] verifyClaim error:', err);
-      return { success: false, message: 'Gagal memproses verifikasi klaim.' };
+      return {
+        success: false,
+        message: err?.message || 'Gagal memproses verifikasi klaim.',
+      };
     }
   }
 

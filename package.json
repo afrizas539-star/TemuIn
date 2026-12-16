@@ -48,14 +48,15 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "start:dev": "expo start --dev-client",
+    "start": "node ./scripts/start-dev.js",
+    "start:dev": "node ./scripts/start-dev.js --dev-client",
+    "start:expo-only": "expo start",
     "backend": "node mock-server.js",
     "mock-server": "node mock-server.js",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
+    "android": "node ./scripts/start-dev.js --android",
+    "ios": "node ./scripts/start-dev.js --ios",
+    "web": "node ./scripts/start-dev.js --web",
     "lint": "expo lint"
   },
   "private": true

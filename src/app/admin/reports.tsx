@@ -5,8 +5,8 @@ import React, { useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
-  Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,73 +15,81 @@ import {
   View,
 } from 'react-native';
 
-import { AdminBottomNav } from '@/components/AdminBottomNav';
-import { AdminHeader } from '@/components/AdminHeader';
+import { AdminShell } from '@/components/AdminShell';
+import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { SafeImage } from '@/components/SafeImage';
 import { StatusBadge } from '@/components/StatusBadge';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { CampusItem } from '@/types';
 
-/**
- * PRIORITAS 7 — VERIFIKASI LAPORAN KEHILANGAN OLEH ADMIN
- * PRIORITAS 9 & 11 — HUBUNGKAN BARANG HILANG DENGAN BARANG TEMUAN
- * 
- * Admin dapat:
- * 1. Memeriksa laporan kehilangan dari mahasiswa (status: Menunggu Verifikasi)
- * 2. Menyetujui laporan -> diterbitkan ke katalog publik (status: DALAM PENCARIAN)
- * 3. Menolak laporan dengan catatan
- * 4. Menghubungkan laporan barang hilang dengan barang temuan -> status: BARANG DITEMUKAN
- */
 export default function AdminLostReportsScreen() {
   const router = useRouter();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const { isAdminAuthenticated, role, isLoadingAuth } = useAuth();
-  const { items, verifyLostReport, linkLostWithFound, updateItemStatus } = useCampusData();
+  const { items, verifyLostReport, linkLostWithFound, updateItemStatus, refreshData } =
+    useCampusData();
 
   useEffect(() => {
-    if (!isLoadingAuth) {
-      if (!isAdminAuthenticated) {
-        if (role === 'student') {
-          Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses panel verifikasi laporan.');
-          router.replace('/home');
-        } else {
-          router.replace('/login');
-        }
+    if (!isLoadingAuth && !isAdminAuthenticated) {
+      if (role === 'student') {
+        Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses panel verifikasi laporan.');
+        router.replace('/home');
+      } else {
+        router.replace('/login');
       }
     }
-  }, [isAdminAuthenticated, role, isLoadingAuth]);
+  }, [isAdminAuthenticated, role, isLoadingAuth, router]);
 
   const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+
   const [selectedReport, setSelectedReport] = useState<CampusItem | null>(null);
   const [rejectNotes, setRejectNotes] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [selectedFoundItemId, setSelectedFoundItemId] = useState<string>('');
 
-  // Ambil semua laporan barang hilang
   const lostReports = items.filter((i) => i.type === 'lost');
-
-  // Barang temuan yang aktif (untuk dihubungkan)
   const availableFoundItems = items.filter((i) => i.type === 'found');
 
   const filteredReports = lostReports.filter((item) => {
-    if (filterTab === 'pending') {
-      return item.verificationStatus === 'Menunggu Verifikasi';
-    }
-    if (filterTab === 'approved') {
-      return item.verificationStatus === 'Disetujui' || !item.verificationStatus;
-    }
-    if (filterTab === 'rejected') {
-      return item.verificationStatus === 'Ditolak';
-    }
-    return true;
+    const matchTab =
+      filterTab === 'pending'
+        ? item.verificationStatus === 'Menunggu Verifikasi'
+        : filterTab === 'approved'
+        ? item.verificationStatus === 'Disetujui' || !item.verificationStatus
+        : filterTab === 'rejected'
+        ? item.verificationStatus === 'Ditolak'
+        : true;
+
+    const q = searchQuery.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      item.title.toLowerCase().includes(q) ||
+      item.location.toLowerCase().includes(q) ||
+      item.reporter.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q);
+
+    return matchTab && matchSearch;
   });
 
   const pendingCount = lostReports.filter(
     (i) => i.verificationStatus === 'Menunggu Verifikasi'
   ).length;
 
-  const handleApprove = async (item: CampusItem) => {
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    refreshData().finally(() => setIsRefreshing(false));
+  };
+
+  const handleApprove = (item: CampusItem) => {
     Alert.alert(
       'Konfirmasi Verifikasi',
       `Setujui dan terbitkan laporan kehilangan "${item.title}" ke katalog publik?`,
@@ -90,8 +98,13 @@ export default function AdminLostReportsScreen() {
         {
           text: 'Setujui & Publikasikan',
           onPress: async () => {
-            const res = await verifyLostReport(item.id, true);
-            Alert.alert('Sukses', res.message);
+            try {
+              setActionError(null);
+              const res = await verifyLostReport(item.id, true);
+              Alert.alert('Sukses', res.message);
+            } catch (err) {
+              setActionError(err);
+            }
           },
         },
       ]
@@ -111,10 +124,15 @@ export default function AdminLostReportsScreen() {
       return;
     }
 
-    const res = await verifyLostReport(selectedReport.id, false, rejectNotes.trim());
-    setShowRejectModal(false);
-    setSelectedReport(null);
-    Alert.alert('Laporan Ditolak', res.message);
+    try {
+      setActionError(null);
+      const res = await verifyLostReport(selectedReport.id, false, rejectNotes.trim());
+      setShowRejectModal(false);
+      setSelectedReport(null);
+      Alert.alert('Laporan Ditolak', res.message);
+    } catch (err) {
+      setActionError(err);
+    }
   };
 
   const handleOpenLinkModal = (item: CampusItem) => {
@@ -129,85 +147,135 @@ export default function AdminLostReportsScreen() {
       return;
     }
 
-    const res = await linkLostWithFound(selectedReport.id, selectedFoundItemId);
-    setShowLinkModal(false);
-    setSelectedReport(null);
-    Alert.alert('Berhasil Dihubungkan', res.message);
+    try {
+      setActionError(null);
+      const res = await linkLostWithFound(selectedReport.id, selectedFoundItemId);
+      setShowLinkModal(false);
+      setSelectedReport(null);
+      Alert.alert('Berhasil Dihubungkan', res.message);
+    } catch (err) {
+      setActionError(err);
+    }
   };
 
   if (isLoadingAuth || !isAdminAuthenticated) {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <AdminShell
+      activeTab="reports"
+      title="Verifikasi Laporan Hilang"
+      subtitle={`${lostReports.length} laporan • ${pendingCount} menunggu verifikasi`}
+    >
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      <AdminHeader
-        title="Verifikasi Laporan Kehilangan"
-        subtitle={`${lostReports.length} laporan kehilangan • ${pendingCount} menunggu verifikasi`}
-      />
-
-      {/* Filter Tabs */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tabBtn, filterTab === 'all' && styles.tabBtnActive]}
-          onPress={() => setFilterTab('all')}
+      {/* Search & Filter Tabs */}
+      <View
+        style={[
+          styles.filterBarWrap,
+          { backgroundColor: palette.surface, borderBottomColor: palette.border },
+        ]}
+      >
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
         >
-          <Text style={[styles.tabBtnText, filterTab === 'all' && styles.tabBtnTextActive]}>
-            Semua ({lostReports.length})
-          </Text>
-        </TouchableOpacity>
+          <Ionicons name="search-outline" size={18} color={palette.textSecondary} />
+          <TextInput
+            style={[styles.searchInput, { color: palette.text }]}
+            placeholder="Cari judul laporan, pelapor, lokasi..."
+            placeholderTextColor={palette.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color={palette.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
 
-        <TouchableOpacity
-          style={[styles.tabBtn, filterTab === 'pending' && styles.tabBtnActivePending]}
-          onPress={() => setFilterTab('pending')}
-        >
-          <Text
-            style={[
-              styles.tabBtnText,
-              filterTab === 'pending' && styles.tabBtnTextActivePending,
-            ]}
-          >
-            Menunggu ({pendingCount})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, filterTab === 'approved' && styles.tabBtnActive]}
-          onPress={() => setFilterTab('approved')}
-        >
-          <Text style={[styles.tabBtnText, filterTab === 'approved' && styles.tabBtnTextActive]}>
-            Disetujui
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabBtn, filterTab === 'rejected' && styles.tabBtnActive]}
-          onPress={() => setFilterTab('rejected')}
-        >
-          <Text style={[styles.tabBtnText, filterTab === 'rejected' && styles.tabBtnTextActive]}>
-            Ditolak
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.tabBar}>
+          {(
+            [
+              { key: 'all', label: `Semua (${lostReports.length})` },
+              { key: 'pending', label: `Menunggu (${pendingCount})` },
+              { key: 'approved', label: 'Disetujui' },
+              { key: 'rejected', label: 'Ditolak' },
+            ] as const
+          ).map((tab) => {
+            const isActive = filterTab === tab.key;
+            const activeBg =
+              tab.key === 'pending' ? palette.warning : palette.primary;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[
+                  styles.tabBtn,
+                  {
+                    backgroundColor: isActive ? activeBg : palette.surfaceMuted,
+                    borderColor: isActive ? activeBg : palette.border,
+                  },
+                ]}
+                onPress={() => setFilterTab(tab.key)}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    { color: isActive ? palette.onPrimary : palette.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
-      {/* Reports List */}
+      {actionError ? (
+        <View style={{ paddingHorizontal: Spacing.three }}>
+          <ApiErrorMessage error={actionError} onDismiss={() => setActionError(null)} />
+        </View>
+      ) : null}
+
       <FlatList
         data={filteredReports}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            colors={[palette.primary]}
+            tintColor={palette.primary}
+          />
+        }
         renderItem={({ item }) => {
           const isPending = item.verificationStatus === 'Menunggu Verifikasi';
           const isFound = item.status === 'BARANG DITEMUKAN';
 
           return (
-            <View style={styles.reportCard}>
+            <View
+              style={[
+                styles.reportCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+            >
               <View style={styles.cardHeader}>
-                <View style={styles.reporterBadge}>
-                  <Ionicons name="person" size={13} color="#4F46E5" />
-                  <Text style={styles.reporterName} numberOfLines={1}>
+                <View
+                  style={[
+                    styles.reporterBadge,
+                    { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                  ]}
+                >
+                  <Ionicons name="person-outline" size={13} color={palette.primary} />
+                  <Text style={[styles.reporterName, { color: palette.primary }]} numberOfLines={1}>
                     {item.reporter}
                   </Text>
                 </View>
@@ -230,67 +298,99 @@ export default function AdminLostReportsScreen() {
                   resizeMode="cover"
                 />
                 <View style={styles.itemInfo}>
-                  <Text style={styles.itemCategory}>{item.category}</Text>
-                  <Text style={styles.itemTitle}>{item.title}</Text>
-                  <Text style={styles.itemLoc}>📍 {item.location}</Text>
-                  <Text style={styles.itemDate}>🕒 {item.date}</Text>
+                  <Text style={[styles.itemCategory, { color: palette.textSecondary }]}>
+                    {item.category}
+                  </Text>
+                  <Text style={[styles.itemTitle, { color: palette.text }]}>{item.title}</Text>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="location-outline" size={12} color={palette.textSecondary} />
+                    <Text style={[styles.itemMetaText, { color: palette.textSecondary }]} numberOfLines={1}>
+                      {item.location}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="time-outline" size={12} color={palette.textMuted} />
+                    <Text style={[styles.itemMetaText, { color: palette.textMuted }]}>
+                      {item.date}
+                    </Text>
+                  </View>
                 </View>
               </View>
 
-              <Text style={styles.descText} numberOfLines={3}>
+              <Text style={[styles.descText, { color: palette.textSecondary }]} numberOfLines={3}>
                 {item.description}
               </Text>
 
               {item.additionalInfo ? (
-                <View style={styles.additionalBox}>
-                  <Text style={styles.additionalText}>
-                    ℹ️ Info Tambahan: {item.additionalInfo}
+                <View
+                  style={[
+                    styles.additionalBox,
+                    { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                  ]}
+                >
+                  <Text style={[styles.additionalText, { color: palette.textSecondary }]}>
+                    Catatan / Info Tambahan: {item.additionalInfo}
                   </Text>
                 </View>
               ) : null}
 
-              {/* Status Barang Ditemukan Indicator */}
               {isFound && (
-                <View style={styles.foundAlertBox}>
-                  <Ionicons name="link" size={14} color="#1D4ED8" />
-                  <Text style={styles.foundAlertText}>
-                    Barang ini telah dihubungkan dengan catatan barang temuan!
+                <View
+                  style={[
+                    styles.foundAlertBox,
+                    { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                  ]}
+                >
+                  <Ionicons name="link-outline" size={14} color={palette.primary} />
+                  <Text style={[styles.foundAlertText, { color: palette.primary }]}>
+                    Terhubung dengan data barang temuan.
                   </Text>
                 </View>
               )}
 
-              {/* Action Buttons */}
-              <View style={styles.actionRow}>
+              <View style={[styles.actionRow, { borderTopColor: palette.borderMuted }]}>
                 {isPending ? (
                   <>
                     <TouchableOpacity
-                      style={[styles.actionBtn, styles.approveBtn]}
+                      style={[styles.actionBtn, { backgroundColor: palette.success }]}
                       onPress={() => handleApprove(item)}
                       activeOpacity={0.8}
                     >
-                      <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
-                      <Text style={styles.actionBtnText}>Verifikasi</Text>
+                      <Ionicons name="checkmark-circle-outline" size={16} color={palette.onPrimary} />
+                      <Text style={[styles.actionBtnText, { color: palette.onPrimary }]}>
+                        Verifikasi
+                      </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={[styles.actionBtn, styles.rejectBtn]}
+                      style={[
+                        styles.actionBtn,
+                        { backgroundColor: palette.dangerLight, borderWidth: 1, borderColor: palette.danger },
+                      ]}
                       onPress={() => handleOpenReject(item)}
                       activeOpacity={0.8}
                     >
-                      <Ionicons name="close-circle" size={16} color="#DC2626" />
-                      <Text style={[styles.actionBtnText, { color: '#DC2626' }]}>Tolak</Text>
+                      <Ionicons name="close-circle-outline" size={16} color={palette.danger} />
+                      <Text style={[styles.actionBtnText, { color: palette.danger }]}>Tolak</Text>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <>
                     {item.status !== 'BARANG DITEMUKAN' && item.status !== 'SELESAI' && (
                       <TouchableOpacity
-                        style={[styles.actionBtn, styles.linkBtn]}
+                        style={[
+                          styles.actionBtn,
+                          {
+                            backgroundColor: palette.primaryLight,
+                            borderWidth: 1,
+                            borderColor: palette.border,
+                          },
+                        ]}
                         onPress={() => handleOpenLinkModal(item)}
                         activeOpacity={0.8}
                       >
-                        <Ionicons name="link" size={16} color="#2563EB" />
-                        <Text style={[styles.actionBtnText, { color: '#2563EB' }]}>
+                        <Ionicons name="link-outline" size={16} color={palette.primary} />
+                        <Text style={[styles.actionBtnText, { color: palette.primary }]}>
                           Hubungkan Temuan
                         </Text>
                       </TouchableOpacity>
@@ -298,20 +398,35 @@ export default function AdminLostReportsScreen() {
 
                     {item.status === 'BARANG DITEMUKAN' && (
                       <TouchableOpacity
-                        style={[styles.actionBtn, styles.doneBtn]}
+                        style={[
+                          styles.actionBtn,
+                          {
+                            backgroundColor: palette.successLight,
+                            borderWidth: 1,
+                            borderColor: palette.success,
+                          },
+                        ]}
                         onPress={() => {
-                          Alert.alert('Tandai Selesai', 'Tandai laporan ini telah diserahkan & selesai?', [
-                            { text: 'Batal', style: 'cancel' },
-                            {
-                              text: 'Tandai Selesai',
-                              onPress: () => updateItemStatus(item.id, 'SELESAI'),
-                            },
-                          ]);
+                          Alert.alert(
+                            'Tandai Selesai',
+                            'Tandai laporan ini telah diserahkan & selesai?',
+                            [
+                              { text: 'Batal', style: 'cancel' },
+                              {
+                                text: 'Tandai Selesai',
+                                onPress: () => {
+                                  updateItemStatus(item.id, 'SELESAI').catch((err) =>
+                                    setActionError(err)
+                                  );
+                                },
+                              },
+                            ]
+                          );
                         }}
                         activeOpacity={0.8}
                       >
-                        <Ionicons name="checkmark-done" size={16} color="#059669" />
-                        <Text style={[styles.actionBtnText, { color: '#059669' }]}>
+                        <Ionicons name="checkmark-done-outline" size={16} color={palette.success} />
+                        <Text style={[styles.actionBtnText, { color: palette.success }]}>
                           Tandai Selesai
                         </Text>
                       </TouchableOpacity>
@@ -320,12 +435,16 @@ export default function AdminLostReportsScreen() {
                 )}
 
                 <TouchableOpacity
-                  style={[styles.actionBtn, styles.detailBtn]}
+                  style={[
+                    styles.actionBtn,
+                    styles.detailBtn,
+                    { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                  ]}
                   onPress={() => router.push(`/item/${item.id}` as any)}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.detailBtnText}>Lihat Detail</Text>
-                  <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                  <Text style={[styles.detailBtnText, { color: palette.text }]}>Detail</Text>
+                  <Ionicons name="chevron-forward" size={14} color={palette.textSecondary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -333,30 +452,48 @@ export default function AdminLostReportsScreen() {
         }}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Ionicons name="checkmark-done-circle-outline" size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Tidak ada laporan kehilangan</Text>
-            <Text style={styles.emptyDesc}>
-              Semua laporan mahasiswa pada filter ini telah diproses dengan baik.
+            <Ionicons name="checkmark-done-circle-outline" size={44} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>
+              Tidak ada laporan kehilangan
+            </Text>
+            <Text style={[styles.emptyDesc, { color: palette.textSecondary }]}>
+              Tidak ada laporan mahasiswa pada filter atau pencarian ini.
             </Text>
           </View>
         }
       />
 
-      {/* Bottom Navigation Admin */}
-      <AdminBottomNav activeTab="claims" />
-
       {/* Modal Tolak Laporan */}
-      <Modal visible={showRejectModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Tolak Laporan Kehilangan</Text>
-            <Text style={styles.modalSub}>
-              Berikan alasan penolakan agar mahasiswa memahami kendala pada laporannya:
+      <Modal
+        visible={showRejectModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowRejectModal(false)}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: palette.text }]}>
+              Tolak Laporan Kehilangan
+            </Text>
+            <Text style={[styles.modalSub, { color: palette.textSecondary }]}>
+              Berikan alasan penolakan agar mahasiswa mengetahui kendala pada laporannya:
             </Text>
             <TextInput
-              style={styles.modalInput}
-              placeholder="Contoh: Lokasi tidak jelas / data anomali / terduga laporan ganda"
-              placeholderTextColor="#94A3B8"
+              style={[
+                styles.modalInput,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
+              placeholder="Contoh: Lokasi kurang spesifik atau terduga laporan ganda"
+              placeholderTextColor={palette.textMuted}
               value={rejectNotes}
               onChangeText={setRejectNotes}
               multiline
@@ -364,32 +501,49 @@ export default function AdminLostReportsScreen() {
             />
             <View style={styles.modalBtnRow}>
               <TouchableOpacity
-                style={styles.modalCancelBtn}
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
                 onPress={() => setShowRejectModal(false)}
               >
-                <Text style={styles.modalCancelText}>Batal</Text>
+                <Text style={[styles.modalCancelText, { color: palette.textSecondary }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.modalConfirmRejectBtn}
+                style={[styles.modalConfirmBtn, { backgroundColor: palette.danger }]}
                 onPress={handleConfirmReject}
               >
-                <Text style={styles.modalConfirmRejectText}>Tolak Laporan</Text>
+                <Text style={[styles.modalConfirmText, { color: palette.onPrimary }]}>
+                  Tolak Laporan
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* Modal Hubungkan Barang Hilang dengan Temuan (Prioritas 9 & 11) */}
-      <Modal visible={showLinkModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+      {/* Modal Hubungkan Barang Hilang dengan Temuan */}
+      <Modal
+        visible={showLinkModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowLinkModal(false)}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
             <View style={styles.linkModalHeader}>
-              <Ionicons name="git-merge" size={22} color="#2563EB" />
-              <Text style={styles.modalTitle}>Hubungkan dengan Barang Temuan</Text>
+              <Ionicons name="git-merge-outline" size={20} color={palette.primary} />
+              <Text style={[styles.modalTitle, { color: palette.text }]}>
+                Hubungkan dengan Barang Temuan
+              </Text>
             </View>
-            <Text style={styles.modalSub}>
-              Pilih barang temuan yang sesuai dengan laporan "{selectedReport?.title}":
+            <Text style={[styles.modalSub, { color: palette.textSecondary }]}>
+              Pilih barang temuan yang cocok dengan laporan &ldquo;{selectedReport?.title}&rdquo;:
             </Text>
 
             <ScrollView style={styles.foundItemListScroll}>
@@ -398,18 +552,26 @@ export default function AdminLostReportsScreen() {
                 return (
                   <TouchableOpacity
                     key={fi.id}
-                    style={[styles.foundItemRow, isSelected && styles.foundItemRowSelected]}
+                    style={[
+                      styles.foundItemRow,
+                      {
+                        backgroundColor: isSelected ? palette.primaryLight : palette.surfaceMuted,
+                        borderColor: isSelected ? palette.primary : palette.border,
+                      },
+                    ]}
                     onPress={() => setSelectedFoundItemId(fi.id)}
-                    activeOpacity={0.7}
+                    activeOpacity={0.75}
                   >
                     <Ionicons
                       name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={18}
-                      color={isSelected ? '#2563EB' : '#94A3B8'}
+                      color={isSelected ? palette.primary : palette.textMuted}
                     />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.foundItemTitle}>{fi.title}</Text>
-                      <Text style={styles.foundItemLoc}>
+                      <Text style={[styles.foundItemTitle, { color: palette.text }]}>
+                        {fi.title}
+                      </Text>
+                      <Text style={[styles.foundItemLoc, { color: palette.textSecondary }]}>
                         {fi.location} • Status: {fi.status}
                       </Text>
                     </View>
@@ -420,97 +582,104 @@ export default function AdminLostReportsScreen() {
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity
-                style={styles.modalCancelBtn}
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+                ]}
                 onPress={() => setShowLinkModal(false)}
               >
-                <Text style={styles.modalCancelText}>Batal</Text>
+                <Text style={[styles.modalCancelText, { color: palette.textSecondary }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[
-                  styles.modalConfirmLinkBtn,
+                  styles.modalConfirmBtn,
+                  { backgroundColor: palette.primary },
                   !selectedFoundItemId && { opacity: 0.5 },
                 ]}
                 onPress={handleConfirmLink}
                 disabled={!selectedFoundItemId}
               >
-                <Text style={styles.modalConfirmLinkText}>Hubungkan</Text>
+                <Text style={[styles.modalConfirmText, { color: palette.onPrimary }]}>
+                  Hubungkan
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
-    </View>
+    </AdminShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  filterBarWrap: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 42,
+    gap: 8,
+  },
+  searchInput: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    fontSize: Typography.size.body,
+    paddingVertical: 0,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
     gap: 6,
   },
   tabBtn: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     alignItems: 'center',
-    backgroundColor: 'transparent',
-  },
-  tabBtnActive: {
-    backgroundColor: '#334155',
-  },
-  tabBtnActivePending: {
-    backgroundColor: '#B45309',
   },
   tabBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#94A3B8',
-  },
-  tabBtnTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  tabBtnTextActivePending: {
-    color: '#FFFFFF',
+    fontSize: Typography.size.caption - 1,
     fontWeight: '700',
   },
   listContent: {
-    padding: 16,
-    paddingBottom: 80,
+    padding: Spacing.three,
+    paddingBottom: 36,
+    maxWidth: 960,
+    width: '100%',
+    alignSelf: 'center',
   },
   reportCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 14,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
+    marginBottom: Spacing.three - 2,
     borderWidth: 1,
-    borderColor: '#334155',
   },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 10,
+    gap: 8,
   },
   reporterBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#312E81',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    flexShrink: 1,
   },
   reporterName: {
-    color: '#C7D2FE',
-    fontSize: 11,
+    fontSize: Typography.size.caption - 1,
     fontWeight: '700',
   },
   cardBody: {
@@ -521,137 +690,113 @@ const styles = StyleSheet.create({
   itemThumb: {
     width: 64,
     height: 64,
-    borderRadius: 8,
-    backgroundColor: '#334155',
+    borderRadius: AppRadius.small,
   },
   itemInfo: {
     flex: 1,
   },
   itemCategory: {
     fontSize: 10,
-    color: '#94A3B8',
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   itemTitle: {
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#FFFFFF',
     marginTop: 2,
   },
-  itemLoc: {
-    fontSize: 11,
-    color: '#CBD5E1',
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginTop: 2,
   },
-  itemDate: {
-    fontSize: 11,
-    color: '#94A3B8',
+  itemMetaText: {
+    fontSize: Typography.size.caption - 1,
+    flex: 1,
   },
   descText: {
-    fontSize: 12,
-    color: '#CBD5E1',
-    lineHeight: 17,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
     marginTop: 4,
   },
   additionalBox: {
-    backgroundColor: '#0F172A',
     padding: 8,
-    borderRadius: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     marginTop: 8,
   },
   additionalText: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: Typography.size.caption - 1,
   },
   foundAlertBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1E3A8A',
     padding: 8,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     marginTop: 8,
   },
   foundAlertText: {
-    fontSize: 11,
-    color: '#93C5FD',
+    fontSize: Typography.size.caption - 1,
     fontWeight: '600',
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#334155',
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
-  },
-  approveBtn: {
-    backgroundColor: '#15803D',
-  },
-  rejectBtn: {
-    backgroundColor: '#FEE2E2',
-  },
-  linkBtn: {
-    backgroundColor: '#EFF6FF',
-  },
-  doneBtn: {
-    backgroundColor: '#ECFDF5',
+    paddingVertical: 8,
+    borderRadius: AppRadius.small,
   },
   detailBtn: {
     marginLeft: 'auto',
-    backgroundColor: '#0F172A',
+    borderWidth: 1,
   },
   actionBtnText: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#FFFFFF',
   },
   detailBtnText: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 60,
+    paddingVertical: 56,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#94A3B8',
     marginTop: 10,
   },
   emptyDesc: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     textAlign: 'center',
     marginTop: 4,
     maxWidth: 280,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: Spacing.three,
   },
   modalCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three + 4,
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 440,
     borderWidth: 1,
-    borderColor: '#334155',
   },
   linkModalHeader: {
     flexDirection: 'row',
@@ -659,54 +804,42 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
   },
   modalSub: {
-    fontSize: 12,
-    color: '#94A3B8',
+    fontSize: Typography.size.caption,
     marginTop: 6,
     marginBottom: 12,
+    lineHeight: Typography.lineHeight.caption,
   },
   modalInput: {
-    backgroundColor: '#0F172A',
     borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     padding: 10,
-    color: '#FFFFFF',
-    fontSize: 13,
-    minHeight: 70,
+    fontSize: Typography.size.body,
+    minHeight: 76,
     textAlignVertical: 'top',
   },
   foundItemListScroll: {
-    maxHeight: 220,
-    marginVertical: 10,
+    maxHeight: 240,
+    marginVertical: 8,
   },
   foundItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#0F172A',
     padding: 10,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     marginBottom: 6,
     borderWidth: 1,
-    borderColor: '#334155',
-  },
-  foundItemRowSelected: {
-    borderColor: '#2563EB',
-    backgroundColor: '#1E3A8A',
   },
   foundItemTitle: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#FFFFFF',
   },
   foundItemLoc: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: Typography.size.caption - 1,
   },
   modalBtnRow: {
     flexDirection: 'row',
@@ -716,34 +849,21 @@ const styles = StyleSheet.create({
   },
   modalCancelBtn: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   modalCancelText: {
-    color: '#94A3B8',
     fontWeight: '600',
-    fontSize: 13,
+    fontSize: Typography.size.caption,
   },
-  modalConfirmRejectBtn: {
-    backgroundColor: '#DC2626',
+  modalConfirmBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 9,
+    borderRadius: AppRadius.small,
   },
-  modalConfirmRejectText: {
-    color: '#FFFFFF',
+  modalConfirmText: {
     fontWeight: '700',
-    fontSize: 13,
-  },
-  modalConfirmLinkBtn: {
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  modalConfirmLinkText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
+    fontSize: Typography.size.caption,
   },
 });

@@ -1,504 +1,610 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { StatusBar } from "expo-status-bar";
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+} from 'react-native';
 
-import { AdminBottomNav } from "@/components/AdminBottomNav";
-import { AdminHeader } from "@/components/AdminHeader";
-import { ConnectionStatus } from "@/components/ConnectionStatus";
-import { StatusBadge } from "@/components/StatusBadge";
-import { useAuth } from "@/context/AuthContext";
-import { useCampusData } from "@/context/CampusDataContext";
+import { AdminShell } from '@/components/AdminShell';
+import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { StatusBadge } from '@/components/StatusBadge';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
+import { useAuth } from '@/context/AuthContext';
+import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
+import { formatDisplayDateTime } from '@/utils/dateFormat';
 
 export default function AdminDashboardScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
   const { isAdminAuthenticated, adminProfile, isLoadingAuth } = useAuth();
-  const { items, claims } = useCampusData();
+  const { items, claims, refreshData } = useCampusData();
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Statistics calculation
-  const totalLost = items.filter((i) => i.type === "lost").length;
-  const totalFound = items.filter((i) => i.type === "found").length;
+  const isWide = width >= 768;
+
+  const totalLost = items.filter((i) => i.type === 'lost').length;
+  const totalFound = items.filter((i) => i.type === 'found').length;
   const totalUnclaimed = items.filter(
     (i) =>
-      i.type === "found" &&
-      (i.status === "Barang Ditemukan" || i.status === "Menunggu Klaim"),
+      i.type === 'found' &&
+      (i.status === 'TERSEDIA' ||
+        i.status === 'Barang Ditemukan' ||
+        i.status === 'Menunggu Klaim' ||
+        i.status === 'Proses Klaim')
   ).length;
   const totalClaimedOrDone = items.filter(
     (i) =>
-      i.status === "Terverifikasi" ||
-      i.status === "Sudah Diambil" ||
-      i.status === "Selesai",
+      i.status === 'DIAMBIL / SELESAI' ||
+      i.status === 'SELESAI' ||
+      i.status === 'Terverifikasi' ||
+      i.status === 'Sudah Diambil' ||
+      i.status === 'Selesai'
   ).length;
-  const pendingClaims = claims.filter(
-    (c) => c.status === "Menunggu Verifikasi",
-  );
+
+  const pendingClaims = claims.filter((c) => c.status === 'Menunggu Verifikasi');
   const pendingLostReports = items.filter(
-    (i) => i.type === "lost" && i.verificationStatus === "Menunggu Verifikasi",
+    (i) => i.type === 'lost' && i.verificationStatus === 'Menunggu Verifikasi'
   );
 
   const recentItems = items.slice(0, 5);
+  const recentClaims = claims.slice(0, 3);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    refreshData().finally(() => setIsRefreshing(false));
+  };
 
   if (isLoadingAuth || !isAdminAuthenticated) {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
-
-      <AdminHeader
-        title="Dashboard Petugas"
-        subtitle={`Halo, ${adminProfile.name.split(",")[0]}`}
-      />
+    <AdminShell
+      activeTab="dashboard"
+      title="Dashboard Petugas"
+      subtitle={`Halo, ${adminProfile.name.split(',')[0]} • ${adminProfile.officeLocation}`}
+      rightAction={
+        <TouchableOpacity
+          style={[styles.headerCtaBtn, { backgroundColor: palette.primary }]}
+          onPress={() => router.push('/admin/create')}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="add" size={18} color={palette.onPrimary} />
+          <Text style={[styles.headerCtaText, { color: palette.onPrimary }]}>Input Temuan</Text>
+        </TouchableOpacity>
+      }
+    >
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            colors={[palette.primary]}
+            tintColor={palette.primary}
+          />
+        }
       >
-        {/* Admin Announcement Banner */}
-        <View style={styles.adminBanner}>
-          <View style={styles.bannerHeader}>
-            <View style={styles.urgentDot} />
-            <Text style={styles.bannerTag}>UNIVERSITAS MUHAMMADIYAH MALANG</Text>
+        <View style={styles.contentInner}>
+          {/* Status Koneksi & SOP Ringkas */}
+          <View style={styles.topUtilityRow}>
+            <ConnectionStatus showOfflineNotice />
           </View>
-          <Text style={styles.bannerTitle}>
-            SOP Serah Terima Barang & Identifikasi KTM
+
+          {/* Antrean Menunggu Tindakan (Prioritas Utama Petugas) */}
+          {(pendingClaims.length > 0 || pendingLostReports.length > 0) && (
+            <View style={styles.alertsStack}>
+              {pendingClaims.length > 0 && (
+                <TouchableOpacity
+                  style={[
+                    styles.alertCard,
+                    { backgroundColor: palette.warningLight, borderColor: palette.warning },
+                  ]}
+                  activeOpacity={0.85}
+                  onPress={() => router.push('/admin/claims')}
+                >
+                  <Ionicons name="shield-checkmark-outline" size={20} color={palette.warning} />
+                  <View style={styles.alertContent}>
+                    <Text style={[styles.alertTitle, { color: palette.text }]}>
+                      {pendingClaims.length} Pengajuan Klaim Menunggu Verifikasi
+                    </Text>
+                    <Text style={[styles.alertSub, { color: palette.textSecondary }]}>
+                      Periksa kecocokan KTM dan ciri barang sebelum serah terima.
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={palette.warning} />
+                </TouchableOpacity>
+              )}
+
+              {pendingLostReports.length > 0 && (
+                <TouchableOpacity
+                  style={[
+                    styles.alertCard,
+                    { backgroundColor: palette.primaryLight, borderColor: palette.primary },
+                  ]}
+                  activeOpacity={0.85}
+                  onPress={() => router.push('/admin/reports' as any)}
+                >
+                  <Ionicons name="document-text-outline" size={20} color={palette.primary} />
+                  <View style={styles.alertContent}>
+                    <Text style={[styles.alertTitle, { color: palette.text }]}>
+                      {pendingLostReports.length} Laporan Kehilangan Perlu Diverifikasi
+                    </Text>
+                    <Text style={[styles.alertSub, { color: palette.textSecondary }]}>
+                      Tinjau laporan mahasiswa agar tampil di katalog kampus.
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={palette.primary} />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {/* Statistik Utama (4 Kartu Bersih) */}
+          <Text style={[styles.sectionTitle, { color: palette.textSecondary }]}>
+            Ringkasan Data Kampus
           </Text>
-          <Text style={styles.bannerBody}>
-            Pastikan fisik barang temuan dicocokkan dengan identitas KTM/KTP
-            mahasiswa yang terlampir pada menu Klaim Masuk sebelum barang
-            diserahkan.
-          </Text>
-        </View>
+          <View style={styles.statsGrid}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/items')}
+              style={[
+                styles.statCard,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.statValue, { color: palette.success }]}>{totalFound}</Text>
+              <Text style={[styles.statLabel, { color: palette.textSecondary }]}>
+                Barang Temuan
+              </Text>
+            </TouchableOpacity>
 
-        {/* Quick Actions Bar */}
-        <Text style={styles.sectionTitle}>Aksi Cepat</Text>
-        <View style={styles.actionGrid}>
-          <TouchableOpacity
-            style={[styles.actionBtn, { backgroundColor: "#44cd5b" }]}
-            activeOpacity={0.8}
-            onPress={() => router.push("/admin/create")}
-          >
-            <Ionicons name="add-circle" size={22} color="#efeaea" />
-            <Text style={styles.actionBtnText}>Input Temuan</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/reports' as any)}
+              style={[
+                styles.statCard,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.statValue, { color: palette.danger }]}>{totalLost}</Text>
+              <Text style={[styles.statLabel, { color: palette.textSecondary }]}>
+                Laporan Hilang
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.actionBtn, { backgroundColor: "#dd382f" }]}
-            activeOpacity={0.8}
-            onPress={() => router.push("/admin/reports" as any)}
-          >
-            <Ionicons name="shield" size={22} color="#fdfcfc" />
-            <Text style={styles.actionBtnText}>Verif Hilang</Text>
-            {pendingLostReports.length > 0 && (
-              <View style={styles.actionBadge}>
-                <Text style={styles.actionBadgeText}>
-                  {pendingLostReports.length}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/items')}
+              style={[
+                styles.statCard,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.statValue, { color: palette.warning }]}>{totalUnclaimed}</Text>
+              <Text style={[styles.statLabel, { color: palette.textSecondary }]}>
+                Belum Diambil
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/items')}
+              style={[
+                styles.statCard,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.statValue, { color: palette.primary }]}>
+                {totalClaimedOrDone}
+              </Text>
+              <Text style={[styles.statLabel, { color: palette.textSecondary }]}>
+                Selesai / Diambil
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Aksi Cepat */}
+          <Text style={[styles.sectionTitle, { color: palette.textSecondary }]}>Aksi Cepat</Text>
+          <View style={styles.actionGrid}>
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/create')}
+            >
+              <Ionicons name="add-circle-outline" size={20} color={palette.primary} />
+              <Text style={[styles.actionBtnText, { color: palette.text }]}>Input Temuan</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/reports' as any)}
+            >
+              <Ionicons name="document-text-outline" size={20} color={palette.danger} />
+              <Text style={[styles.actionBtnText, { color: palette.text }]}>Verif Hilang</Text>
+              {pendingLostReports.length > 0 && (
+                <View style={[styles.actionBadge, { backgroundColor: palette.danger }]}>
+                  <Text style={[styles.actionBadgeText, { color: palette.onPrimary }]}>
+                    {pendingLostReports.length}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/items')}
+            >
+              <Ionicons name="cube-outline" size={20} color={palette.primary} />
+              <Text style={[styles.actionBtnText, { color: palette.text }]}>Data Barang</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                {
+                  width: isWide ? '23.5%' : '48%',
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => router.push('/admin/claims')}
+            >
+              <Ionicons name="shield-checkmark-outline" size={20} color={palette.success} />
+              <Text style={[styles.actionBtnText, { color: palette.text }]}>Klaim Masuk</Text>
+              {pendingClaims.length > 0 && (
+                <View style={[styles.actionBadge, { backgroundColor: palette.danger }]}>
+                  <Text style={[styles.actionBadgeText, { color: palette.onPrimary }]}>
+                    {pendingClaims.length}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {/* Laporan & Klaim Terbaru */}
+          <View style={[styles.twoColWrap, isWide && styles.twoColWrapWide]}>
+            {/* Kolom Laporan Terbaru */}
+            <View style={isWide ? styles.colHalf : styles.colFull}>
+              <View style={styles.recentSectionHeader}>
+                <Text style={[styles.sectionTitle, { color: palette.textSecondary, marginBottom: 0 }]}>
+                  Laporan Barang Terbaru
                 </Text>
+                <TouchableOpacity onPress={() => router.push('/admin/items')}>
+                  <Text style={[styles.seeAllText, { color: palette.primary }]}>
+                    Lihat Semua ({items.length})
+                  </Text>
+                </TouchableOpacity>
               </View>
-            )}
-          </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.actionBtn, { backgroundColor: "#5167d7" }]}
-            activeOpacity={0.8}
-            onPress={() => router.push("/admin/items")}
-          >
-            <Ionicons name="list" size={22} color="#FFFFFF" />
-            <Text style={styles.actionBtnText}>Daftar Barang</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionBtn, { backgroundColor: "#059669" }]}
-            activeOpacity={0.8}
-            onPress={() => router.push("/admin/claims")}
-          >
-            <Ionicons name="shield-checkmark" size={22} color="#FFFFFF" />
-            <Text style={styles.actionBtnText}>Klaim Masuk</Text>
-            {pendingClaims.length > 0 && (
-              <View style={styles.actionBadge}>
-                <Text style={styles.actionBadgeText}>
-                  {pendingClaims.length}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Statistics Cards */}
-        <Text style={styles.sectionTitle}>Statistik Laporan Kampus</Text>
-        <View style={styles.statsGrid}>
-          {/* Card 1: Barang Ditemukan */}
-          <View style={styles.statCard}>
-            <View
-              style={[styles.statIconCircle, { backgroundColor: "#DCFCE7" }]}
-            >
-              <Ionicons name="archive" size={20} color="#15803D" />
-            </View>
-            <Text style={styles.statValue}>{totalFound}</Text>
-            <Text style={styles.statLabel}>Barang Ditemukan</Text>
-          </View>
-
-          {/* Card 2: Barang Hilang */}
-          <View style={styles.statCard}>
-            <View
-              style={[styles.statIconCircle, { backgroundColor: "#FEE2E2" }]}
-            >
-              <Ionicons name="alert-circle" size={20} color="#DC2626" />
-            </View>
-            <Text style={styles.statValue}>{totalLost}</Text>
-            <Text style={styles.statLabel}>Laporan Hilang</Text>
-          </View>
-
-          {/* Card 3: Belum Diklaim */}
-          <View style={styles.statCard}>
-            <View
-              style={[styles.statIconCircle, { backgroundColor: "#FEF3C7" }]}
-            >
-              <Ionicons name="time" size={20} color="#B45309" />
-            </View>
-            <Text style={styles.statValue}>{totalUnclaimed}</Text>
-            <Text style={styles.statLabel}>Belum Diklaim</Text>
-          </View>
-
-          {/* Card 4: Sudah Diklaim / Selesai */}
-          <View style={styles.statCard}>
-            <View
-              style={[styles.statIconCircle, { backgroundColor: "#E0E7FF" }]}
-            >
-              <Ionicons name="checkmark-done" size={20} color="#4338CA" />
-            </View>
-            <Text style={styles.statValue}>{totalClaimedOrDone}</Text>
-            <Text style={styles.statLabel}>Selesai / Diambil</Text>
-          </View>
-        </View>
-
-        {/* Pending Claims Alert Card */}
-        {pendingClaims.length > 0 && (
-          <TouchableOpacity
-            style={styles.pendingAlertCard}
-            activeOpacity={0.85}
-            onPress={() => router.push("/admin/claims")}
-          >
-            <View style={styles.pendingAlertIcon}>
-              <Ionicons name="notifications" size={22} color="#FFFFFF" />
-            </View>
-            <View style={styles.pendingAlertContent}>
-              <Text style={styles.pendingAlertTitle}>
-                {pendingClaims.length} Pengajuan Klaim Menunggu Verifikasi
-              </Text>
-              <Text style={styles.pendingAlertSub}>
-                Periksa data mahasiswa dan foto KTM/KTP untuk serah terima
-                barang.
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#D97706" />
-          </TouchableOpacity>
-        )}
-
-        {/* Pending Lost Reports Alert Card (Prioritas 7) */}
-        {pendingLostReports.length > 0 && (
-          <TouchableOpacity
-            style={[
-              styles.pendingAlertCard,
-              { backgroundColor: "#78350F", marginTop: 8 },
-            ]}
-            activeOpacity={0.85}
-            onPress={() => router.push("/admin/reports" as any)}
-          >
-            <View
-              style={[styles.pendingAlertIcon, { backgroundColor: "#B45309" }]}
-            >
-              <Ionicons name="shield-outline" size={22} color="#FFFFFF" />
-            </View>
-            <View style={styles.pendingAlertContent}>
-              <Text style={styles.pendingAlertTitle}>
-                {pendingLostReports.length} Laporan Kehilangan Baru Menunggu
-                Verifikasi
-              </Text>
-              <Text style={styles.pendingAlertSub}>
-                Periksa laporan mahasiswa dan terbitkan ke katalog resmi kampus.
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#FDE68A" />
-          </TouchableOpacity>
-        )}
-
-        {/* Recent Reports List */}
-        <View style={styles.recentSectionHeader}>
-          <Text style={styles.sectionTitle}>Laporan Terbaru</Text>
-          <TouchableOpacity onPress={() => router.push("/admin/items")}>
-            <Text style={styles.seeAllText}>Lihat Semua ({items.length})</Text>
-          </TouchableOpacity>
-        </View>
-
-        {recentItems.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            style={styles.recentItemCard}
-            activeOpacity={0.8}
-            onPress={() => router.push(`/item/${item.id}` as any)}
-          >
-            <View style={styles.recentItemLeft}>
               <View
                 style={[
-                  styles.itemTypeIndicator,
-                  {
-                    backgroundColor:
-                      item.type === "lost" ? "#DC2626" : "#16A34A",
-                  },
+                  styles.listPanel,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
                 ]}
-              />
-              <View style={styles.recentItemInfo}>
-                <Text style={styles.recentItemTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
-                <Text style={styles.recentItemLocation} numberOfLines={1}>
-                  📍 {item.location} • {item.date}
-                </Text>
+              >
+                {recentItems.length === 0 ? (
+                  <Text style={[styles.emptyInlineText, { color: palette.textSecondary }]}>
+                    Belum ada laporan barang tercatat.
+                  </Text>
+                ) : (
+                  recentItems.map((item, idx) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={[
+                        styles.recentItemRow,
+                        idx < recentItems.length - 1 && {
+                          borderBottomWidth: 1,
+                          borderBottomColor: palette.borderMuted,
+                        },
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => router.push(`/item/${item.id}` as any)}
+                    >
+                      <View
+                        style={[
+                          styles.itemTypeIndicator,
+                          {
+                            backgroundColor:
+                              item.type === 'lost' ? palette.danger : palette.success,
+                          },
+                        ]}
+                      />
+                      <View style={styles.recentItemInfo}>
+                        <Text style={[styles.recentItemTitle, { color: palette.text }]} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text
+                          style={[styles.recentItemLocation, { color: palette.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {item.location} • {item.date}
+                        </Text>
+                      </View>
+                      <StatusBadge status={item.status} size="small" />
+                    </TouchableOpacity>
+                  ))
+                )}
               </View>
             </View>
 
-            <StatusBadge status={item.status} size="small" />
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+            {/* Kolom Aktivitas Klaim Terbaru */}
+            <View style={isWide ? styles.colHalf : styles.colFull}>
+              <View style={styles.recentSectionHeader}>
+                <Text style={[styles.sectionTitle, { color: palette.textSecondary, marginBottom: 0 }]}>
+                  Klaim Terbaru
+                </Text>
+                <TouchableOpacity onPress={() => router.push('/admin/claims')}>
+                  <Text style={[styles.seeAllText, { color: palette.primary }]}>
+                    Kelola ({claims.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-      <AdminBottomNav activeTab="dashboard" />
-    </View>
+              <View
+                style={[
+                  styles.listPanel,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
+                {recentClaims.length === 0 ? (
+                  <Text style={[styles.emptyInlineText, { color: palette.textSecondary }]}>
+                    Belum ada pengajuan klaim masuk.
+                  </Text>
+                ) : (
+                  recentClaims.map((c, idx) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[
+                        styles.recentItemRow,
+                        idx < recentClaims.length - 1 && {
+                          borderBottomWidth: 1,
+                          borderBottomColor: palette.borderMuted,
+                        },
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => router.push('/admin/claims')}
+                    >
+                      <View style={styles.recentItemInfo}>
+                        <Text style={[styles.recentItemTitle, { color: palette.text }]} numberOfLines={1}>
+                          {c.itemTitle}
+                        </Text>
+                        <Text
+                          style={[styles.recentItemLocation, { color: palette.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {c.studentName} ({c.studentNim}) • {formatDisplayDateTime(c.createdAt)}
+                        </Text>
+                      </View>
+                      <StatusBadge status={c.status} size="small" />
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    </AdminShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F8FAFC",
-  },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 24,
+    padding: Spacing.three,
+    paddingBottom: Spacing.five,
   },
-  connectionStatusWrap: {
-    marginBottom: 12,
+  contentInner: {
+    width: '100%',
+    maxWidth: 1080,
+    alignSelf: 'center',
   },
-  adminBanner: {
-    backgroundColor: "#1E293B",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 18,
-    borderLeftWidth: 4,
-    borderLeftColor: "#818CF8",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 3,
+  headerCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: AppRadius.small,
   },
-  bannerHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 6,
+  headerCtaText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
-  urgentDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#818CF8",
+  topUtilityRow: {
+    marginBottom: Spacing.three,
   },
-  bannerTag: {
-    color: "#A5B4FC",
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+  alertsStack: {
+    gap: Spacing.two,
+    marginBottom: Spacing.three + 4,
   },
-  bannerTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    marginBottom: 4,
+  alertCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: AppRadius.medium,
+    padding: 12,
+    gap: 12,
   },
-  bannerBody: {
-    fontSize: 11,
-    color: "#CBD5E1",
-    lineHeight: 16,
+  alertContent: {
+    flex: 1,
+  },
+  alertTitle: {
+    fontSize: Typography.size.body,
+    fontWeight: '700',
+  },
+  alertSub: {
+    fontSize: Typography.size.caption,
+    marginTop: 2,
+    lineHeight: Typography.lineHeight.caption,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginBottom: 10,
-    textTransform: "uppercase",
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
+    marginBottom: Spacing.two,
+    textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  actionGrid: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 18,
-  },
-  actionBtn: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    borderRadius: 14,
-    gap: 6,
-    position: "relative",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  actionBtnText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  actionBadge: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    backgroundColor: "#EF4444",
-    borderRadius: 8,
-    minWidth: 16,
-    height: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 3,
-  },
-  actionBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "800",
-  },
   statsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
-    marginBottom: 18,
+    marginBottom: Spacing.three + 4,
   },
   statCard: {
-    width: "48%",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  statIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 8,
   },
   statValue: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0F172A",
+    fontSize: Typography.size.hero - 2,
+    fontWeight: '700',
     letterSpacing: -0.5,
   },
   statLabel: {
-    fontSize: 11,
-    color: "#64748B",
-    marginTop: 2,
-    fontWeight: "600",
+    fontSize: Typography.size.caption,
+    marginTop: 4,
+    fontWeight: '600',
   },
-  pendingAlertCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFBEB",
+  actionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: Spacing.four,
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 18,
-    gap: 12,
+    gap: 8,
+    position: 'relative',
   },
-  pendingAlertIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#D97706",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pendingAlertContent: {
+  actionBtnText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
     flex: 1,
   },
-  pendingAlertTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#92400E",
+  actionBadge: {
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
   },
-  pendingAlertSub: {
-    fontSize: 11,
-    color: "#B45309",
-    marginTop: 2,
-    lineHeight: 15,
+  actionBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  twoColWrap: {
+    gap: Spacing.three,
+  },
+  twoColWrapWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  colFull: {
+    width: '100%',
+  },
+  colHalf: {
+    flex: 1,
   },
   recentSectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.two,
   },
   seeAllText: {
-    fontSize: 12,
-    color: "#4F46E5",
-    fontWeight: "700",
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
   },
-  recentItemCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 8,
+  listPanel: {
+    borderRadius: AppRadius.medium,
     borderWidth: 1,
-    borderColor: "#F1F5F9",
+    overflow: 'hidden',
   },
-  recentItemLeft: {
-    flexDirection: "row",
-    alignItems: "center",
+  emptyInlineText: {
+    padding: Spacing.three,
+    fontSize: Typography.size.caption,
+  },
+  recentItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
     gap: 10,
-    flex: 1,
-    marginRight: 10,
   },
   itemTypeIndicator: {
     width: 4,
-    height: 36,
+    height: 32,
     borderRadius: 2,
   },
   recentItemInfo: {
     flex: 1,
   },
   recentItemTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0F172A",
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   recentItemLocation: {
-    fontSize: 11,
-    color: "#64748B",
+    fontSize: Typography.size.caption - 1,
     marginTop: 2,
   },
 });

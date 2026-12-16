@@ -74,8 +74,7 @@ export const DEFAULT_ADMIN_DATA: AdminProfile = {
   name: 'Petugas Pengelola',
   email: 'petugas@umm.ac.id',
   phone: '081298765432',
-  avatarUri:
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=400&auto=format&fit=crop',
+  avatarUri: '',
   role: 'Petugas Pengelola Lost & Found Kampus',
   officeLocation: 'Posko Keamanan Pusat (Gedung Rektorat Lt. 1)',
 };
@@ -236,7 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         name: profile.name,
         email: profile.email,
         phone: profile.phone || '',
-        avatarUri: profile.photo || DEFAULT_ADMIN_DATA.avatarUri,
+        avatarUri: profile.photo || '',
         role:
           currentRole === 'super_admin'
             ? 'Super Admin / Kepala Keamanan'
@@ -505,11 +504,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const updateData: any = {};
+      const updateData: Record<string, string | null> = {};
       if (updated.name) updateData.name = updated.name.trim();
-      if (updated.phone) updateData.phone = updated.phone.trim();
-      if (updated.officeLocation) updateData.office_location = updated.officeLocation.trim();
-      if (updated.avatarUri) updateData.photo = updated.avatarUri;
+      if (updated.phone !== undefined) updateData.phone = updated.phone.trim();
+      if (updated.officeLocation !== undefined) {
+        updateData.office_location = updated.officeLocation.trim();
+      }
+      if (updated.avatarUri !== undefined) {
+        updateData.photo = updated.avatarUri || null;
+      }
 
       const { error } = await supabase
         .from('profiles')
@@ -520,14 +523,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, message: 'Gagal memperbarui profil di database.' };
       }
 
-      setAdminProfile((prev) => ({ ...prev, ...updated }));
+      setAdminProfile((prev) => ({
+        ...prev,
+        ...updated,
+        ...(updated.avatarUri !== undefined ? { avatarUri: updated.avatarUri || '' } : {}),
+      }));
       setUser((prev) =>
         prev
           ? {
             ...prev,
             ...(updated.name !== undefined ? { name: updated.name.trim() } : {}),
             ...(updated.phone !== undefined ? { phone: updated.phone.trim() } : {}),
-            ...(updated.avatarUri !== undefined ? { photo: updated.avatarUri } : {}),
+            ...(updated.avatarUri !== undefined
+              ? { photo: updated.avatarUri || undefined }
+              : {}),
           }
           : null
       );
@@ -550,7 +559,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const updateData: Record<string, string> = {};
+      const updateData: Record<string, string | null> = {};
       const syncedFields: Partial<User> = {};
 
       if (updated.name !== undefined) {
@@ -574,8 +583,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         syncedFields.faculty = trimmedFaculty || undefined;
       }
       if (updated.photo !== undefined) {
-        updateData.photo = updated.photo;
-        syncedFields.photo = updated.photo;
+        updateData.photo = updated.photo || null;
+        syncedFields.photo = updated.photo || undefined;
       }
 
       if (Object.keys(updateData).length === 0) {

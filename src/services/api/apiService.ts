@@ -60,39 +60,60 @@ export type ApiError = AppApiError;
 
 export const SECURE_KEY_ACCESS_TOKEN = 'access_token';
 
-/**
- * Base URL default untuk backend server.
- * Prioritas:
- * 1. Environment variable EXPO_PUBLIC_API_URL
- * 2. Host IP dari Expo Metro (mendukung perangkat fisik Android via Wi-Fi)
- * 3. 10.0.2.2 untuk Android emulator
- * 4. localhost:3001 untuk web & iOS simulator
- */
-function resolveDefaultApiBaseUrl(): string {
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, '');
-  }
+const TUNNEL_HOST_REGEX = /\.(exp\.direct|ngrok\.io|ngrok-free\.app|loca\.lt)$/i;
 
-  // Jika berjalan via Expo (perangkat fisik atau emulator terhubung ke Metro)
+function extractLanHostFromExpo(): string | null {
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants as any).manifest2?.extra?.expoClient?.hostUri ||
     (Constants as any).manifest?.debuggerHost;
 
-  if (hostUri) {
-    const host = hostUri.split(':')[0];
-    if (host && host !== 'localhost' && host !== '127.0.0.1') {
-      return `http://${host}:3001`;
-    }
+  if (!hostUri || typeof hostUri !== 'string') return null;
+  const host = hostUri.split(':')[0]?.trim();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    TUNNEL_HOST_REGEX.test(host)
+  ) {
+    return null;
+  }
+  return host;
+}
+
+/**
+ * Daftar URL kandidat backend lokal sesuai lingkungan perangkat.
+ * Memastikan emulator (10.0.2.2), web (localhost/host), USB adb reverse (localhost),
+ * dan HP fisik di Wi-Fi yang sama (IP LAN / EXPO_PUBLIC_API_URL) dapat terhubung otomatis.
+ */
+export function resolveCandidateApiBaseUrls(): string[] {
+  const candidates: string[] = [];
+
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    candidates.push(process.env.EXPO_PUBLIC_API_URL.replace(/\/$/, ''));
   }
 
-  // Android emulator fallback
+  const lanHost = extractLanHostFromExpo();
+  if (lanHost) {
+    candidates.push(`http://${lanHost}:3001`);
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    candidates.push(`http://${window.location.hostname}:3001`);
+  }
+
   if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:3001';
+    candidates.push('http://10.0.2.2:3001');
+    candidates.push('http://localhost:3001');
+  } else {
+    candidates.push('http://localhost:3001');
   }
 
-  // Web / iOS default
-  return 'http://localhost:3001';
+  return Array.from(new Set(candidates));
+}
+
+function resolveDefaultApiBaseUrl(): string {
+  return resolveCandidateApiBaseUrls()[0] || 'http://localhost:3001';
 }
 
 const DEFAULT_API_BASE_URL = resolveDefaultApiBaseUrl();
@@ -420,20 +441,43 @@ class ApiService {
 
   /**
    * GET /api/health
+   * Mencoba baseUrl aktif terlebih dahulu; jika tidak terjangkau, otomatis
+   * memeriksa kandidat URL lokal lain (LAN IP, 10.0.2.2, localhost untuk adb reverse)
+   * dan mengunci baseUrl ke endpoint yang merespons `status: 'ok'`.
    */
   async checkHealth(): Promise<APIHealthDTO | null> {
-    try {
-      const response = await this.fetchWithTimeout(
-        '/api/health',
-        { method: 'GET' },
-        HEALTH_CHECK_TIMEOUT_MS,
-        true
+    const orderedUrls = Array.from(
+      new Set([this.baseUrl, ...resolveCandidateApiBaseUrls()])
+    );
+
+    for (const candidateUrl of orderedUrls) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        candidateUrl === this.baseUrl ? HEALTH_CHECK_TIMEOUT_MS : 1600
       );
-      const data: APIHealthDTO = await response.json();
-      return data;
-    } catch (error) {
-      return null;
+      try {
+        const res = await fetch(`${candidateUrl}/api/health`, {
+          method: 'GET',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) continue;
+
+        const data: APIHealthDTO = await res.json();
+        if (data && data.status === 'ok') {
+          if (this.baseUrl !== candidateUrl) {
+            this.baseUrl = candidateUrl;
+          }
+          return data;
+        }
+      } catch {
+        clearTimeout(timeoutId);
+      }
     }
+
+    return null;
   }
 
   /**

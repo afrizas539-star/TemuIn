@@ -2,6 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { STATUS_COLORS } from '@/constants/initialData';
+import { AppRadius, Colors, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { ItemStatus } from '@/types';
 
 interface StatusBadgeProps {
@@ -10,10 +12,11 @@ interface StatusBadgeProps {
 }
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'small' }) => {
+  const palette = useTheme();
   const theme = STATUS_COLORS[status] || {
-    bg: '#F1F5F9',
-    text: '#475569',
-    border: '#CBD5E1',
+    bg: palette.surfaceMuted,
+    text: palette.textSecondary,
+    border: palette.border,
   };
 
   const isSmall = size === 'small';
@@ -25,8 +28,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'small'
         {
           backgroundColor: theme.bg,
           borderColor: theme.border,
-          paddingHorizontal: isSmall ? 8 : 12,
-          paddingVertical: isSmall ? 3 : 5,
+          paddingHorizontal: isSmall ? 8 : 10,
+          paddingVertical: isSmall ? 3 : 4,
         },
       ]}
     >
@@ -36,7 +39,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'small'
           styles.text,
           {
             color: theme.text,
-            fontSize: isSmall ? 11 : 13,
+            fontSize: isSmall ? Typography.size.caption - 1 : Typography.size.caption,
             fontWeight: '600',
           },
         ]}
@@ -52,7 +55,7 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 20,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
     alignSelf: 'flex-start',
   },
@@ -63,6 +66,7 @@ const styles = StyleSheet.create({
     marginRight: 5,
   },
   text: {
-    letterSpacing: -0.2,
+    letterSpacing: -0.1,
+    color: Colors.light.text,
   },
 });

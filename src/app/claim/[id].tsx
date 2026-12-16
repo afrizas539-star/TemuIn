@@ -19,8 +19,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { ImagePickerButton } from '@/components/ImagePickerButton';
 import { SafeImage } from '@/components/SafeImage';
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { AppApiError } from '@/services/api/httpErrors';
 import {
   deletePhotoFromStorage,
@@ -32,12 +35,13 @@ export default function ClaimItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, isAuthenticated, isLoadingAuth, isAdmin } = useAuth();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
+  const { user, isAuthenticated, isLoadingAuth } = useAuth();
   const { getItemById, submitClaim } = useCampusData();
 
   const item = getItemById(id as string);
 
-  // Form states prefilled from authenticated student
   const [studentName, setStudentName] = useState(user?.name || '');
   const [studentNim, setStudentNim] = useState(user?.nim || '');
   const [studentFaculty, setStudentFaculty] = useState(user?.faculty || '');
@@ -48,14 +52,12 @@ export default function ClaimItemScreen() {
   const [isUploadingKtm, setIsUploadingKtm] = useState(false);
   const [apiError, setApiError] = useState<unknown>(null);
 
-  // Guard: redirect jika belum login
   useEffect(() => {
     if (!isLoadingAuth && !isAuthenticated) {
       router.replace('/login');
     }
-  }, [isAuthenticated, isLoadingAuth]);
+  }, [isAuthenticated, isLoadingAuth, router]);
 
-  // Upload KTM/KTP langsung ke Supabase Storage (bucket id-cards)
   const processAndUploadKtm = async (localUri: string) => {
     const oldUri = idCardImage;
     try {
@@ -73,11 +75,16 @@ export default function ClaimItemScreen() {
     }
   };
 
-  // Guard: barang tidak ditemukan
   if (!item) {
     return (
-      <View style={[styles.container, styles.center, { padding: 24 }]}>
-        <StatusBar style="dark" />
+      <View
+        style={[
+          styles.container,
+          styles.center,
+          { backgroundColor: palette.background, padding: 24 },
+        ]}
+      >
+        <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
         <ApiErrorMessage
           error={
             new AppApiError({
@@ -88,51 +95,50 @@ export default function ClaimItemScreen() {
           onRetry={() => router.replace('/explore')}
           containerStyle={{ width: '100%' }}
         />
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.backBtnText}>Kembali ke Katalog</Text>
+        <TouchableOpacity
+          style={[styles.backBtn, { backgroundColor: palette.primary }]}
+          onPress={() => router.back()}
+        >
+          <Text style={[styles.backBtnText, { color: palette.onPrimary }]}>
+            Kembali ke Katalog
+          </Text>
         </TouchableOpacity>
       </View>
     );
   }
 
   const handleSubmit = async () => {
+    setApiError(null);
     if (isUploadingKtm) {
       Alert.alert(
-        'Upload KTM Sedang Berjalan',
-        'Mohon tunggu hingga proses unggah foto KTM ke Supabase Storage selesai.'
+        'Upload Sedang Berjalan',
+        'Mohon tunggu hingga proses unggah foto KTM selesai.'
       );
       return;
     }
 
-    // Form validation
     if (!studentName.trim()) {
-      Alert.alert('Form Belum Lengkap', 'Nama lengkap mahasiswa wajib diisi.');
+      setApiError('Nama lengkap mahasiswa wajib diisi.');
       return;
     }
     if (!studentNim.trim()) {
-      Alert.alert('Form Belum Lengkap', 'NIM wajib diisi.');
+      setApiError('NIM wajib diisi.');
       return;
     }
     if (!studentFaculty.trim()) {
-      Alert.alert('Form Belum Lengkap', 'Fakultas / Program studi wajib diisi.');
+      setApiError('Fakultas / Program studi wajib diisi.');
       return;
     }
     if (!studentPhone.trim()) {
-      Alert.alert('Form Belum Lengkap', 'Nomor WhatsApp / HP aktif wajib diisi.');
+      setApiError('Nomor WhatsApp / HP aktif wajib diisi.');
       return;
     }
     if (!proofDetails.trim()) {
-      Alert.alert(
-        'Form Belum Lengkap',
-        'Sebutkan ciri-ciri khusus atau rincian bukti kepemilikan barang ini.'
-      );
+      setApiError('Sebutkan ciri-ciri khusus atau bukti kepemilikan barang ini.');
       return;
     }
     if (!idCardImage) {
-      Alert.alert(
-        'Wajib Upload KTM/KTP',
-        'Foto Kartu Tanda Mahasiswa (KTM) atau KTP wajib diunggah untuk verifikasi identitas resmi kampus.'
-      );
+      setApiError('Foto Kartu Tanda Mahasiswa (KTM) atau KTP wajib diunggah untuk verifikasi.');
       return;
     }
 
@@ -154,8 +160,8 @@ export default function ClaimItemScreen() {
 
       if (res.success) {
         Alert.alert(
-          'Klaim Terkirim!',
-          'Pengajuan klaim Anda telah dicatat dengan status "Menunggu Verifikasi". Petugas keamanan akan memeriksa kecocokan data Anda.',
+          'Klaim Terkirim',
+          'Pengajuan klaim dicatat dengan status Menunggu Verifikasi petugas posko.',
           [
             {
               text: 'Lihat Status Klaim',
@@ -176,38 +182,46 @@ export default function ClaimItemScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[styles.container, { backgroundColor: palette.background }]}
     >
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      {/* Top Header */}
       <View
         style={[
           styles.header,
           {
-            paddingTop: Math.max(insets.top, Platform.OS === 'android' ? 24 : 12),
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
+            paddingTop: getHeaderTopPadding(insets.top),
           },
         ]}
       >
         <TouchableOpacity
           onPress={() => router.back()}
-          style={styles.backButton}
+          style={[
+            styles.backButton,
+            { backgroundColor: palette.surfaceMuted, borderColor: palette.border },
+          ]}
           hitSlop={8}
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons name="arrow-back" size={20} color={palette.text} />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Formulir Klaim Barang</Text>
-          <Text style={styles.headerSub}>Universitas Muhammadiyah Malang</Text>
+          <Text style={[styles.headerTitle, { color: palette.text }]}>Formulir Klaim Barang</Text>
+          <Text style={[styles.headerSub, { color: palette.textSecondary }]}>
+            Universitas Muhammadiyah Malang
+          </Text>
         </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 24, 40) },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Error message jika pengajuan klaim gagal */}
         <ApiErrorMessage
           error={apiError}
           onRetry={handleSubmit}
@@ -215,7 +229,12 @@ export default function ClaimItemScreen() {
         />
 
         {/* Item Summary Card */}
-        <View style={styles.itemSummaryCard}>
+        <View
+          style={[
+            styles.itemSummaryCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
           <SafeImage
             uri={item.image}
             fallbackType="found"
@@ -223,39 +242,63 @@ export default function ClaimItemScreen() {
             resizeMode="cover"
           />
           <View style={styles.itemSummaryText}>
-            <Text style={styles.itemSummaryCat}>{item.category}</Text>
-            <Text style={styles.itemSummaryTitle} numberOfLines={2}>
+            <Text style={[styles.itemSummaryCat, { color: palette.primary }]}>
+              {item.category}
+            </Text>
+            <Text style={[styles.itemSummaryTitle, { color: palette.text }]} numberOfLines={2}>
               {item.title}
             </Text>
-            <Text style={styles.itemSummaryLoc} numberOfLines={1}>
-              📍 {item.location}
-            </Text>
+            <View style={styles.itemLocRow}>
+              <Ionicons name="location-outline" size={12} color={palette.textSecondary} />
+              <Text style={[styles.itemSummaryLoc, { color: palette.textSecondary }]} numberOfLines={1}>
+                {item.location}
+              </Text>
+            </View>
           </View>
         </View>
 
         {/* Sensitive Data Notice */}
-        <View style={styles.securityNoticeCard}>
-          <Ionicons name="lock-closed" size={18} color="#D97706" />
+        <View
+          style={[
+            styles.securityNoticeCard,
+            { backgroundColor: palette.warningLight, borderColor: palette.warning },
+          ]}
+        >
+          <Ionicons name="lock-closed-outline" size={18} color={palette.warning} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.securityNoticeTitle}>Perlindungan Data Sensitif</Text>
-            <Text style={styles.securityNoticeDesc}>
-              Foto KTM/KTP Anda HANYA dapat diakses dan diperiksa oleh Petugas Keamanan / Admin kampus untuk keperluan verifikasi. Data ini tidak pernah dipublikasikan.
+            <Text style={[styles.securityNoticeTitle, { color: palette.text }]}>
+              Privasi Foto KTM / KTP
+            </Text>
+            <Text style={[styles.securityNoticeDesc, { color: palette.textSecondary }]}>
+              Dokumen identitas hanya dapat dilihat petugas keamanan untuk verifikasi, tidak ditampilkan ke publik.
             </Text>
           </View>
         </View>
 
         {/* Form Inputs */}
-        <View style={styles.formSection}>
-          <Text style={styles.sectionTitle}>Identitas Pemilik</Text>
+        <View
+          style={[
+            styles.formSection,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Identitas Pemilik</Text>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Nama Lengkap Mahasiswa <Text style={styles.required}>*</Text>
+            <Text style={[styles.inputLabel, { color: palette.text }]}>
+              Nama Lengkap Mahasiswa <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <TextInput
-              style={styles.textInput}
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Contoh: Muhammad Rizky Pratama"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={studentName}
               onChangeText={setStudentName}
             />
@@ -263,13 +306,20 @@ export default function ClaimItemScreen() {
 
           <View style={styles.inputRow}>
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>
-                NIM <Text style={styles.required}>*</Text>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                NIM <Text style={{ color: palette.danger }}>*</Text>
               </Text>
               <TextInput
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
                 placeholder="2210511045"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={palette.textMuted}
                 value={studentNim}
                 onChangeText={setStudentNim}
                 keyboardType="numeric"
@@ -277,13 +327,20 @@ export default function ClaimItemScreen() {
             </View>
 
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.inputLabel}>
-                No WhatsApp / HP <Text style={styles.required}>*</Text>
+              <Text style={[styles.inputLabel, { color: palette.text }]}>
+                No WhatsApp / HP <Text style={{ color: palette.danger }}>*</Text>
               </Text>
               <TextInput
-                style={styles.textInput}
+                style={[
+                  styles.textInput,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
                 placeholder="081234567890"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={palette.textMuted}
                 value={studentPhone}
                 onChangeText={setStudentPhone}
                 keyboardType="phone-pad"
@@ -292,29 +349,44 @@ export default function ClaimItemScreen() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Fakultas & Program Studi <Text style={styles.required}>*</Text>
+            <Text style={[styles.inputLabel, { color: palette.text }]}>
+              Fakultas & Program Studi <Text style={{ color: palette.danger }}>*</Text>
             </Text>
             <TextInput
-              style={styles.textInput}
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Contoh: Fakultas Teknik / S1 Teknik Mesin"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               value={studentFaculty}
               onChangeText={setStudentFaculty}
             />
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Bukti Ciri Khusus Kepemilikan <Text style={styles.required}>*</Text>
+            <Text style={[styles.inputLabel, { color: palette.text }]}>
+              Bukti Ciri Khusus Kepemilikan <Text style={{ color: palette.danger }}>*</Text>
             </Text>
-            <Text style={styles.fieldHint}>
-              Sebutkan ciri yang tidak tertera pada foto publik (misal: isi dompet, wallpaper kunci layar, nomor seri, goresan unik).
+            <Text style={[styles.fieldHint, { color: palette.textSecondary }]}>
+              Sebutkan ciri yang tidak tampak di foto publik (isi dompet, wallpaper, nomor seri, atau goresan).
             </Text>
             <TextInput
-              style={[styles.textInput, styles.textArea]}
+              style={[
+                styles.textInput,
+                styles.textArea,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                  color: palette.text,
+                },
+              ]}
               placeholder="Jelaskan ciri khusus barang Anda secara rinci..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={palette.textMuted}
               multiline
               numberOfLines={4}
               value={proofDetails}
@@ -322,13 +394,12 @@ export default function ClaimItemScreen() {
             />
           </View>
 
-          {/* Upload Foto KTM/KTP */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Foto KTM / KTP Mahasiswa <Text style={styles.required}>*</Text>
+            <Text style={[styles.inputLabel, { color: palette.text }]}>
+              Foto KTM / KTP Mahasiswa <Text style={{ color: palette.danger }}>*</Text>
             </Text>
-            <Text style={styles.fieldHint}>
-              Unggah foto Kartu Tanda Mahasiswa (KTM) aktif Anda untuk verifikasi petugas.
+            <Text style={[styles.fieldHint, { color: palette.textSecondary }]}>
+              Unggah foto Kartu Tanda Mahasiswa (KTM) aktif untuk verifikasi petugas.
             </Text>
 
             <ImagePickerButton
@@ -345,30 +416,34 @@ export default function ClaimItemScreen() {
               isSensitive
             />
 
-            {/* Loading Indicator saat upload foto KTM */}
             {isUploadingKtm && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, backgroundColor: '#EFF6FF', padding: 8, borderRadius: 8 }}>
-                <ActivityIndicator size="small" color="#0266B3" />
-                <Text style={{ fontSize: 12, color: '#0266B3', fontWeight: '600' }}>
-                  Mengunggah foto KTM ke Supabase Storage...
+              <View
+                style={[
+                  styles.uploadingBox,
+                  { backgroundColor: palette.primaryLight, borderColor: palette.border },
+                ]}
+              >
+                <ActivityIndicator size="small" color={palette.primary} />
+                <Text style={[styles.uploadingText, { color: palette.primary }]}>
+                  Mengunggah foto KTM...
                 </Text>
               </View>
             )}
           </View>
         </View>
 
-        {/* Submit Button */}
         <TouchableOpacity
           style={[
             styles.submitButton,
+            { backgroundColor: palette.primary },
             (isSubmitting || isUploadingKtm) && styles.submitButtonDisabled,
           ]}
           onPress={handleSubmit}
           disabled={isSubmitting || isUploadingKtm}
           activeOpacity={0.8}
         >
-          <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-          <Text style={styles.submitButtonText}>
+          <Ionicons name="checkmark-circle-outline" size={20} color={palette.onPrimary} />
+          <Text style={[styles.submitButtonText, { color: palette.onPrimary }]}>
             {isSubmitting ? 'Mengirim Data...' : 'Kirim Pengajuan Klaim'}
           </Text>
         </TouchableOpacity>
@@ -380,79 +455,33 @@ export default function ClaimItemScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   center: {
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
-  },
-  errorText: {
-    fontSize: 16,
-    color: '#64748B',
-    marginBottom: 16,
-  },
-  noticeIconWrap: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#EFF6FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  noticeTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  noticeText: {
-    fontSize: 14,
-    color: '#334155',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 12,
-    maxWidth: 320,
-  },
-  noticeSubText: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 24,
-    maxWidth: 320,
   },
   backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: AppRadius.small,
+    marginTop: 12,
   },
   backBtnText: {
-    color: '#FFFFFF',
     fontWeight: '700',
-    fontSize: 14,
+    fontSize: Typography.size.body,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingHorizontal: Spacing.three,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F1F5F9',
+    width: 38,
+    height: 38,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -461,35 +490,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.title,
+    lineHeight: Typography.lineHeight.title,
+    fontWeight: '700',
   },
   headerSub: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 1,
+    fontSize: Typography.size.caption,
   },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 40,
+    padding: Spacing.three,
   },
   itemSummaryCard: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: AppRadius.medium,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: Spacing.three - 2,
     gap: 12,
   },
   itemThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
+    width: 60,
+    height: 60,
+    borderRadius: AppRadius.small,
   },
   itemSummaryText: {
     flex: 1,
@@ -497,53 +520,50 @@ const styles = StyleSheet.create({
   itemSummaryCat: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#2563EB',
     textTransform: 'uppercase',
   },
   itemSummaryTitle: {
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
     marginTop: 2,
     marginBottom: 2,
   },
+  itemLocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   itemSummaryLoc: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption - 1,
+    flex: 1,
   },
   securityNoticeCard: {
     flexDirection: 'row',
-    backgroundColor: '#FEF3C7',
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 14,
+    borderRadius: AppRadius.medium,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: Spacing.three,
     gap: 10,
+    alignItems: 'center',
   },
   securityNoticeTitle: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#92400E',
-    marginBottom: 2,
   },
   securityNoticeDesc: {
-    fontSize: 11,
-    color: '#B45309',
-    lineHeight: 16,
+    fontSize: Typography.size.caption - 1,
+    lineHeight: Typography.lineHeight.caption,
+    marginTop: 2,
   },
   formSection: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 20,
+    marginBottom: Spacing.three,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.subtitle,
+    fontWeight: '700',
     marginBottom: 14,
   },
   inputGroup: {
@@ -554,54 +574,52 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#334155',
     marginBottom: 6,
-  },
-  required: {
-    color: '#DC2626',
   },
   fieldHint: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption - 1,
     marginBottom: 6,
-    lineHeight: 16,
+    lineHeight: Typography.lineHeight.caption,
   },
   textInput: {
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 13,
-    color: '#0F172A',
+    fontSize: Typography.size.body,
   },
   textArea: {
     height: 90,
     textAlignVertical: 'top',
   },
+  uploadingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    padding: 8,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  uploadingText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '600',
+  },
   submitButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
-    borderRadius: 14,
+    borderRadius: AppRadius.small,
     paddingVertical: 14,
     gap: 8,
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
   },
   submitButtonDisabled: {
     opacity: 0.6,
   },
   submitButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
   },
 });

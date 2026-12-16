@@ -20,6 +20,7 @@ export const Colors = {
     background: "#FAF7F2",
     surface: "#FFFFFF",
     surfaceMuted: "#F3EFEA",
+    logoSurface: "#FFFFFF",
     backgroundElement: "#F3EFEA",
     backgroundSelected: "#EAE4DC",
 
@@ -45,11 +46,17 @@ export const Colors = {
     warningLight: "#FEF6E9",
     success: "#2F6B4F",
     successLight: "#EBF4EF",
+    info: "#0266B3",
+    infoLight: "#E8F2FA",
+    overlay: "rgba(31, 42, 46, 0.55)",
+    cameraBackdrop: "#111618",
+    cameraOverlay: "rgba(17, 22, 24, 0.72)",
   },
   dark: {
     background: "#181C1D",
     surface: "#222728",
     surfaceMuted: "#2C3132",
+    logoSurface: "#FFFFFF",
     backgroundElement: "#2C3132",
     backgroundSelected: "#383E3F",
 
@@ -71,6 +78,11 @@ export const Colors = {
     warningLight: "#3D2F18",
     success: "#4E9B73",
     successLight: "#1C3326",
+    info: "#3B8FD9",
+    infoLight: "#1B2C3C",
+    overlay: "rgba(0, 0, 0, 0.72)",
+    cameraBackdrop: "#0E1213",
+    cameraOverlay: "rgba(14, 18, 19, 0.78)",
   },
 } as const;
 
@@ -132,3 +144,34 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/**
+ * Menghitung jarak atas header secara proporsional sesuai Safe Area perangkat
+ * agar konten tidak bertabrakan dengan status bar, notch, atau kamera depan.
+ */
+export function getHeaderTopPadding(insetTop: number, extra = 10): number {
+  const minFallback = Platform.OS === 'android' ? 32 : 16;
+  return Math.max(insetTop + extra, minFallback);
+}
+
+/**
+ * Mengembalikan ukuran wadah logo TemuIn berasio 1:1 (persegi) yang konsisten
+ * untuk header Dashboard Mahasiswa serta sidebar/drawer Dashboard Admin/Petugas.
+ * Ukuran disesuaikan agar tidak terlalu besar atau kecil, dengan jarak seimbang ke teks TemuIn.
+ */
+export function getDashboardLogoMetrics(screenWidth: number, maxContainerWidth?: number) {
+  const isCompact =
+    screenWidth < 360 || (maxContainerWidth !== undefined && maxContainerWidth < 230);
+
+  if (isCompact) {
+    return {
+      size: 44,
+      gap: Spacing.two + 2,
+    };
+  }
+
+  return {
+    size: 48,
+    gap: Spacing.two + Spacing.one,
+  };
+}

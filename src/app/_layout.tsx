@@ -1,10 +1,11 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import * as SystemUI from "expo-system-ui";
+import { useEffect, useMemo } from "react";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { PerfMonitor } from "@/components/PerfMonitor";
 import { Colors, Typography } from "@/constants/theme";
 import {
   AppPreferencesProvider,
@@ -62,7 +63,10 @@ function RootNavigator() {
       screenOptions={{
         headerShown: false,
         animation: "fade",
+        animationDuration: 180,
         contentStyle: { backgroundColor: palette.background },
+        navigationBarColor: palette.surface,
+        statusBarStyle: resolvedTheme === "dark" ? "light" : "dark",
       }}
     >
       {/* Entry Route */}
@@ -71,16 +75,8 @@ function RootNavigator() {
       {/* Rute Tamu / Belum Login */}
       <Stack.Protected guard={!isAuthenticated}>
         <Stack.Screen name="login" options={{ animation: "fade" }} />
-        <Stack.Screen
-          name="register"
-          options={{ animation: "slide_from_right" }}
-        />
-        <Stack.Screen
-          name="admin/login"
-          options={{
-            animation: "slide_from_bottom",
-          }}
-        />
+        <Stack.Screen name="register" options={{ animation: "fade" }} />
+        <Stack.Screen name="admin/login" options={{ animation: "fade" }} />
       </Stack.Protected>
 
       {/* Rute Khusus Mahasiswa */}
@@ -90,24 +86,14 @@ function RootNavigator() {
         <Stack.Screen name="claims" />
         <Stack.Screen name="profile" />
         <Stack.Screen name="demo" />
-        <Stack.Screen
-          name="report-lost"
-          options={{
-            animation: "slide_from_bottom",
-          }}
-        />
-        <Stack.Screen
-          name="camera"
-          options={{
-            animation: "slide_from_bottom",
-          }}
-        />
-        <Stack.Screen
-          name="claim/[id]"
-          options={{
-            animation: "slide_from_bottom",
-          }}
-        />
+        <Stack.Screen name="report-lost" options={{ animation: "fade" }} />
+      </Stack.Protected>
+
+      {/* Rute Bersama Pengguna Login (Mahasiswa & Admin) */}
+      <Stack.Protected guard={isAuthenticated}>
+        <Stack.Screen name="item/[id]" />
+        <Stack.Screen name="claim/[id]" options={{ animation: "fade" }} />
+        <Stack.Screen name="camera" options={{ animation: "fade" }} />
       </Stack.Protected>
 
       {/* Rute Khusus Petugas / Admin */}
@@ -122,23 +108,53 @@ function RootNavigator() {
     </Stack>
   );
 }
-//
+
 function RootProvidersLayout() {
   const { resolvedTheme } = useAppPreferences();
+  const palette = Colors[resolvedTheme];
+
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(palette.background).catch(() => {});
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      document.documentElement.style.backgroundColor = palette.background;
+      if (document.body) {
+        document.body.style.backgroundColor = palette.background;
+      }
+    }
+  }, [palette.background]);
+
+  const navigationTheme = useMemo(() => {
+    const base = resolvedTheme === "dark" ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      dark: resolvedTheme === "dark",
+      colors: {
+        ...base.colors,
+        primary: palette.primary,
+        background: palette.background,
+        card: palette.surface,
+        text: palette.text,
+        border: palette.border,
+        notification: palette.danger,
+      },
+    };
+  }, [resolvedTheme, palette]);
 
   return (
-    <ThemeProvider value={resolvedTheme === "dark" ? DarkTheme : DefaultTheme}>
-      <NetworkProvider>
-        <AuthProvider>
-          <NotificationProvider>
-            <CampusDataProvider>
-              <RootNavigator />
-              <PerfMonitor />
-            </CampusDataProvider>
-          </NotificationProvider>
-        </AuthProvider>
-      </NetworkProvider>
-    </ThemeProvider>
+    <View style={{ flex: 1, backgroundColor: palette.background }}>
+      <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
+      <ThemeProvider value={navigationTheme}>
+        <NetworkProvider>
+          <AuthProvider>
+            <NotificationProvider>
+              <CampusDataProvider>
+                <RootNavigator />
+              </CampusDataProvider>
+            </NotificationProvider>
+          </AuthProvider>
+        </NetworkProvider>
+      </ThemeProvider>
+    </View>
   );
 }
 

@@ -9,6 +9,8 @@ import {
   ViewStyle,
 } from 'react-native';
 
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { formatApiError } from '@/services/api/httpErrors';
 
 export interface ApiErrorMessageProps {
@@ -27,6 +29,7 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
   containerStyle,
 }) => {
   const [showDevDetails, setShowDevDetails] = useState(false);
+  const palette = useTheme();
 
   if (!error) return null;
 
@@ -40,30 +43,22 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
     formatted.statusCode === 429 ||
     formatted.statusCode === 408;
 
-  const badgeColor = isNetworkOrTimeout
-    ? '#EA580C' // Orange
-    : isWarningCode
-    ? '#D97706' // Amber
-    : '#DC2626'; // Red
-
-  const badgeBg = isNetworkOrTimeout
-    ? '#FFF7ED'
-    : isWarningCode
-    ? '#FFFBEB'
-    : '#FEF2F2';
-
-  const badgeBorder = isNetworkOrTimeout
-    ? '#FFEDD5'
-    : isWarningCode
-    ? '#FDE68A'
-    : '#FECACA';
+  const badgeColor = isNetworkOrTimeout || isWarningCode ? palette.warning : palette.danger;
+  const badgeBg = isNetworkOrTimeout || isWarningCode ? palette.warningLight : palette.dangerLight;
+  const badgeBorder = badgeColor;
 
   if (compact) {
     return (
-      <View style={[styles.compactContainer, { borderColor: badgeBorder, backgroundColor: badgeBg }, containerStyle]}>
+      <View
+        style={[
+          styles.compactContainer,
+          { borderColor: badgeBorder, backgroundColor: badgeBg },
+          containerStyle,
+        ]}
+      >
         <View style={styles.compactRow}>
           <Ionicons
-            name={isNetworkOrTimeout ? 'cloud-offline-outline' : 'alert-circle'}
+            name={isNetworkOrTimeout ? 'cloud-offline-outline' : 'alert-circle-outline'}
             size={18}
             color={badgeColor}
           />
@@ -75,11 +70,14 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
           {onRetry && (
             <TouchableOpacity
               onPress={onRetry}
-              style={styles.compactRetryBtn}
-              activeOpacity={0.7}
+              style={[
+                styles.compactRetryBtn,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              activeOpacity={0.75}
             >
-              <Ionicons name="refresh" size={14} color="#2563EB" />
-              <Text style={styles.compactRetryText}>Coba Lagi</Text>
+              <Ionicons name="refresh" size={14} color={palette.primary} />
+              <Text style={[styles.compactRetryText, { color: palette.primary }]}>Coba Lagi</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -89,15 +87,14 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
 
   return (
     <View style={[styles.card, { borderColor: badgeBorder, backgroundColor: badgeBg }, containerStyle]}>
-      {/* Top Header Row with Badge & Dismiss */}
       <View style={styles.headerRow}>
         <View style={[styles.badgePill, { backgroundColor: badgeColor }]}>
           <Ionicons
             name={isNetworkOrTimeout ? 'wifi-outline' : 'alert-circle-outline'}
             size={13}
-            color="#FFFFFF"
+            color={palette.onPrimary}
           />
-          <Text style={styles.badgeText}>{formatted.badge}</Text>
+          <Text style={[styles.badgeText, { color: palette.onPrimary }]}>{formatted.badge}</Text>
         </View>
 
         {onDismiss && (
@@ -106,20 +103,18 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
             style={styles.dismissBtn}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Ionicons name="close" size={18} color="#64748B" />
+            <Ionicons name="close" size={18} color={palette.textSecondary} />
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Title & Message */}
       <View style={styles.bodyWrap}>
-        <Text style={styles.titleText}>{formatted.title}</Text>
-        <Text style={styles.messageText}>{formatted.message}</Text>
+        <Text style={[styles.titleText, { color: palette.text }]}>{formatted.title}</Text>
+        <Text style={[styles.messageText, { color: palette.textSecondary }]}>{formatted.message}</Text>
       </View>
 
-      {/* Dev Details Accordion (Only in Development) */}
       {Boolean(__DEV__ && formatted.devDetails) && (
-        <View style={styles.devSection}>
+        <View style={[styles.devSection, { borderTopColor: palette.borderMuted }]}>
           <TouchableOpacity
             style={styles.devToggle}
             onPress={() => setShowDevDetails((prev) => !prev)}
@@ -128,29 +123,32 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
             <Ionicons
               name={showDevDetails ? 'chevron-up' : 'chevron-down'}
               size={14}
-              color="#64748B"
+              color={palette.textSecondary}
             />
-            <Text style={styles.devToggleText}>Detail Debug (Mode Pengembang)</Text>
+            <Text style={[styles.devToggleText, { color: palette.textSecondary }]}>
+              Detail Debug (Mode Pengembang)
+            </Text>
           </TouchableOpacity>
 
           {showDevDetails && (
-            <View style={styles.devBox}>
-              <Text style={styles.devCodeText}>{formatted.devDetails}</Text>
+            <View style={[styles.devBox, { backgroundColor: palette.surface }]}>
+              <Text style={[styles.devCodeText, { color: palette.textSecondary }]}>
+                {formatted.devDetails}
+              </Text>
             </View>
           )}
         </View>
       )}
 
-      {/* Action Buttons Row */}
       {Boolean(onRetry) && (
         <View style={styles.actionRow}>
           <TouchableOpacity
-            style={styles.retryBtn}
+            style={[styles.retryBtn, { backgroundColor: palette.primary }]}
             onPress={onRetry}
             activeOpacity={0.8}
           >
-            <Ionicons name="reload" size={15} color="#FFFFFF" />
-            <Text style={styles.retryBtnText}>Coba Lagi</Text>
+            <Ionicons name="reload" size={15} color={palette.onPrimary} />
+            <Text style={[styles.retryBtnText, { color: palette.onPrimary }]}>Coba Lagi</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -160,77 +158,66 @@ export const ApiErrorMessage: React.FC<ApiErrorMessageProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 14,
-    borderWidth: 1.5,
-    padding: 14,
-    marginVertical: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.three,
+    marginVertical: Spacing.two,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: Spacing.two,
   },
   badgePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
   },
   badgeText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontSize: Typography.size.caption - 1,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   dismissBtn: {
     padding: 2,
   },
   bodyWrap: {
-    marginBottom: 10,
+    marginBottom: Spacing.two,
   },
   titleText: {
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
     marginBottom: 3,
   },
   messageText: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 19,
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
   },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
-    marginTop: 4,
+    marginTop: Spacing.one,
   },
   retryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#2563EB',
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: AppRadius.small,
   },
   retryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   devSection: {
     marginVertical: 6,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.06)',
     paddingTop: 6,
   },
   devToggle: {
@@ -239,23 +226,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   devToggleText: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption - 1,
     fontWeight: '600',
   },
   devBox: {
-    backgroundColor: 'rgba(15, 23, 42, 0.05)',
-    borderRadius: 6,
-    padding: 8,
+    borderRadius: AppRadius.small,
+    padding: Spacing.two,
     marginTop: 6,
   },
   devCodeText: {
     fontFamily: 'monospace',
-    fontSize: 11,
-    color: '#334155',
+    fontSize: Typography.size.caption - 1,
   },
   compactContainer: {
-    borderRadius: 8,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -270,24 +254,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   compactBadge: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '600',
-    lineHeight: 16,
+    lineHeight: Typography.lineHeight.caption,
   },
   compactRetryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#EFF6FF',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
   },
   compactRetryText: {
-    fontSize: 11,
-    color: '#2563EB',
+    fontSize: Typography.size.caption - 1,
     fontWeight: '700',
   },
 });

@@ -25,28 +25,28 @@ export const CAMPUS_FACULTIES = [
 
 export const STATUS_COLORS: Record<ItemStatus, { bg: string; text: string; border: string }> = {
   // Status Barang Hilang (Prioritas 8)
-  'DALAM PENCARIAN': { bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' },
-  'BARANG DITEMUKAN': { bg: '#DBEAFE', text: '#1D4ED8', border: '#93C5FD' },
-  'SELESAI': { bg: '#E2E8F0', text: '#334155', border: '#94A3B8' },
+  'DALAM PENCARIAN': { bg: '#FBEEEA', text: '#B4532A', border: '#EBC3B4' },
+  'BARANG DITEMUKAN': { bg: '#E8F2FA', text: '#0266B3', border: '#B9D6EE' },
+  'SELESAI': { bg: '#F3EFEA', text: '#6B6F68', border: '#E6E0D6' },
 
   // Status Barang Temuan (Prioritas 8)
-  'TERSEDIA': { bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
-  'DIAMBIL / SELESAI': { bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
+  'TERSEDIA': { bg: '#EBF4EF', text: '#2F6B4F', border: '#BDD9CA' },
+  'DIAMBIL / SELESAI': { bg: '#F3EFEA', text: '#6B6F68', border: '#E6E0D6' },
 
   // Status Verifikasi Laporan Kehilangan (Prioritas 6 & 7)
-  'Menunggu Verifikasi': { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A' },
-  'Disetujui': { bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
-  'Ditolak': { bg: '#FFE4E6', text: '#BE123C', border: '#FECDD3' },
+  'Menunggu Verifikasi': { bg: '#FEF6E9', text: '#C27803', border: '#F3D6A4' },
+  'Disetujui': { bg: '#EBF4EF', text: '#2F6B4F', border: '#BDD9CA' },
+  'Ditolak': { bg: '#FBEEEA', text: '#B4532A', border: '#EBC3B4' },
 
   // Status Tambahan untuk kompatibilitas
-  'Barang Ditemukan': { bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
-  'Menunggu Klaim': { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A' },
-  'Proses Klaim': { bg: '#E0E7FF', text: '#4338CA', border: '#C7D2FE' },
-  'Terverifikasi': { bg: '#D1FAE5', text: '#047857', border: '#A7F3D0' },
-  'Sudah Diambil': { bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
-  'Selesai': { bg: '#E2E8F0', text: '#334155', border: '#94A3B8' },
-  'Dalam Pencarian': { bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' },
-  'Klaim Ditolak': { bg: '#FFE4E6', text: '#BE123C', border: '#FECDD3' },
+  'Barang Ditemukan': { bg: '#EBF4EF', text: '#2F6B4F', border: '#BDD9CA' },
+  'Menunggu Klaim': { bg: '#FEF6E9', text: '#C27803', border: '#F3D6A4' },
+  'Proses Klaim': { bg: '#E8F2FA', text: '#0266B3', border: '#B9D6EE' },
+  'Terverifikasi': { bg: '#EBF4EF', text: '#2F6B4F', border: '#BDD9CA' },
+  'Sudah Diambil': { bg: '#F3EFEA', text: '#6B6F68', border: '#E6E0D6' },
+  'Selesai': { bg: '#F3EFEA', text: '#6B6F68', border: '#E6E0D6' },
+  'Dalam Pencarian': { bg: '#FBEEEA', text: '#B4532A', border: '#EBC3B4' },
+  'Klaim Ditolak': { bg: '#FBEEEA', text: '#B4532A', border: '#EBC3B4' },
 };
 
 /**

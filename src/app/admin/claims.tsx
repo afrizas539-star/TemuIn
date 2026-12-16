@@ -3,10 +3,12 @@ import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Image,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,15 +17,19 @@ import {
   View,
 } from 'react-native';
 
-import { AdminBottomNav } from '@/components/AdminBottomNav';
 import { AdminCameraPicker } from '@/components/AdminCameraPicker';
-import { AdminHeader } from '@/components/AdminHeader';
+import { AdminShell } from '@/components/AdminShell';
 import { ApiErrorMessage } from '@/components/ApiErrorMessage';
 import { SafeImage } from '@/components/SafeImage';
+import { AppRadius, Spacing, Typography } from '@/constants/theme';
+import { useAppPreferences } from '@/context/AppPreferencesContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCampusData } from '@/context/CampusDataContext';
+import { useTheme } from '@/hooks/use-theme';
 import { apiService } from '@/services/api/apiService';
+import { getSignedIdCardUrl } from '@/services/supabase/storageService';
 import { ClaimRequest, ClaimStatus } from '@/types';
+import { formatDisplayDateTime } from '@/utils/dateFormat';
 
 export interface VerificationPayload {
   claimId: string;
@@ -34,7 +40,6 @@ export interface VerificationPayload {
 /**
  * Custom Async Function yang memvalidasi catatan admin menggunakan Promise
  * dengan fungsi resolve() saat valid, dan reject() saat ada alasan kosong.
- * (Rubrik: Custom Async Function & Menggunakan fungsi .resolve(), dan .reject())
  */
 function validateVerificationAsync(payload: VerificationPayload): Promise<VerificationPayload> {
   return new Promise((resolve, reject) => {
@@ -46,40 +51,106 @@ function validateVerificationAsync(payload: VerificationPayload): Promise<Verifi
   });
 }
 
+const isDirectRenderableUri = (uri: string) =>
+  uri.startsWith('http://') ||
+  uri.startsWith('https://') ||
+  uri.startsWith('data:') ||
+  uri.startsWith('file:') ||
+  uri.startsWith('content:');
+
 export default function AdminClaimsScreen() {
   const router = useRouter();
-  const { isAdminAuthenticated, role, isLoadingAuth } = useAuth();
-  const { claims, verifyClaim } = useCampusData();
+  const palette = useTheme();
+  const { resolvedTheme } = useAppPreferences();
+  const { isAdminAuthenticated, adminProfile, role, isLoadingAuth } = useAuth();
+  const { claims, verifyClaim, refreshData } = useCampusData();
 
   useEffect(() => {
-    if (!isLoadingAuth) {
-      if (!isAdminAuthenticated) {
-        if (role === 'student') {
-          Alert.alert('Akses Ditolak', 'Mahasiswa tidak memiliki izin mengakses panel verifikasi klaim.');
-          router.replace('/home');
-        } else {
-          router.replace('/login');
-        }
+    if (!isLoadingAuth && !isAdminAuthenticated) {
+      if (role === 'student') {
+        Alert.alert(
+          'Akses Ditolak',
+          'Mahasiswa tidak memiliki izin mengakses panel verifikasi klaim.'
+        );
+        router.replace('/home');
+      } else {
+        router.replace('/login');
       }
     }
-  }, [isAdminAuthenticated, role, isLoadingAuth]);
+  }, [isAdminAuthenticated, role, isLoadingAuth, router]);
 
   const [filterStatus, setFilterStatus] = useState<string>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   const [selectedClaim, setSelectedClaim] = useState<ClaimRequest | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   const [handoverPhoto, setHandoverPhoto] = useState<string>('');
+  const [signedIdCardUri, setSignedIdCardUri] = useState<string>('');
+  const [isLoadingIdCard, setIsLoadingIdCard] = useState(false);
+  const [idCardError, setIdCardError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [showFullIdCard, setShowFullIdCard] = useState(false);
   const [verifyError, setVerifyError] = useState<unknown>(null);
 
   const filteredClaims = claims.filter((c) => {
-    if (filterStatus === 'Semua') return true;
-    return c.status === filterStatus;
+    const matchStatus = filterStatus === 'Semua' || c.status === filterStatus;
+    const q = searchQuery.trim().toLowerCase();
+    const matchSearch =
+      !q ||
+      c.itemTitle.toLowerCase().includes(q) ||
+      c.studentName.toLowerCase().includes(q) ||
+      c.studentNim.toLowerCase().includes(q) ||
+      c.studentFaculty.toLowerCase().includes(q) ||
+      c.studentPhone.toLowerCase().includes(q);
+    return matchStatus && matchSearch;
   });
+
+  const resolveIdCardPreview = async (claim: ClaimRequest) => {
+    const rawPath = claim.idCardImage?.trim() || '';
+    if (!rawPath) {
+      setSignedIdCardUri('');
+      setIdCardError('');
+      setIsLoadingIdCard(false);
+      return;
+    }
+
+    if (isDirectRenderableUri(rawPath)) {
+      setSignedIdCardUri(rawPath);
+      setIdCardError('');
+      setIsLoadingIdCard(false);
+      return;
+    }
+
+    setIsLoadingIdCard(true);
+    setIdCardError('');
+    setSignedIdCardUri('');
+    try {
+      const signed = await getSignedIdCardUrl(rawPath);
+      if (signed) {
+        setSignedIdCardUri(signed);
+      } else {
+        setIdCardError('Gagal membuat tautan aman untuk foto KTM.');
+      }
+    } catch {
+      setIdCardError('Foto KTM tidak dapat dimuat dari penyimpanan.');
+    } finally {
+      setIsLoadingIdCard(false);
+    }
+  };
 
   const handleOpenDetail = (claim: ClaimRequest) => {
     setSelectedClaim(claim);
     setAdminNotes(claim.adminNotes || '');
+    setHandoverPhoto('');
+    setVerifyError(null);
+    setShowFullIdCard(false);
+    resolveIdCardPreview(claim);
+  };
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    refreshData().finally(() => setIsRefreshing(false));
   };
 
   const handleVerify = (approved: boolean) => {
@@ -92,14 +163,12 @@ export default function AdminClaimsScreen() {
       ? `${adminNotes.trim()} [Foto Dokumentasi Penyerahan: ${handoverPhoto}]`.trim()
       : adminNotes.trim();
 
-    // 04. UPDATE & Rubrik: Menggunakan Custom Async Function dengan .then(), .catch(), .finally()
     validateVerificationAsync({
       claimId: selectedClaim.id,
       approved,
       notes: fullNotes,
     })
       .then((validPayload: VerificationPayload) => {
-        // Pre-built & Custom Async: Kirim HTTP PUT ke endpoint REST API
         return apiService
           .verifyClaim(
             validPayload.claimId,
@@ -107,12 +176,15 @@ export default function AdminClaimsScreen() {
             validPayload.notes
           )
           .catch((apiErr) => {
-            console.warn('[AdminClaims] REST API server tidak terjangkau, status diperbarui secara lokal:', apiErr.message);
+            console.warn(
+              '[AdminClaims] REST API server tidak terjangkau, status diperbarui secara lokal:',
+              apiErr.message
+            );
             return null;
           });
       })
       .then(() => {
-        return verifyClaim(selectedClaim.id, approved, fullNotes);
+        return verifyClaim(selectedClaim.id, approved, fullNotes, adminProfile.name);
       })
       .then((res) => {
         if (res.success) {
@@ -134,43 +206,105 @@ export default function AdminClaimsScreen() {
   const getStatusBadge = (st: ClaimStatus) => {
     switch (st) {
       case 'Terverifikasi':
-        return { bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' };
+        return {
+          bg: palette.successLight,
+          text: palette.success,
+          border: palette.success,
+        };
       case 'Klaim Ditolak':
-        return { bg: '#FEE2E2', text: '#B91C1C', border: '#FCA5A5' };
+        return {
+          bg: palette.dangerLight,
+          text: palette.danger,
+          border: palette.danger,
+        };
       default:
-        return { bg: '#FEF3C7', text: '#B45309', border: '#FDE68A' };
+        return {
+          bg: palette.warningLight,
+          text: palette.warning,
+          border: palette.warning,
+        };
     }
   };
 
+  const pendingCount = claims.filter((c) => c.status === 'Menunggu Verifikasi').length;
+
   if (isLoadingAuth || !isAdminAuthenticated) {
-    return null;
+    return <View style={{ flex: 1, backgroundColor: palette.background }} />;
   }
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <AdminShell
+      activeTab="claims"
+      title="Verifikasi Klaim"
+      subtitle={`${pendingCount} menunggu • Total ${claims.length} permohonan klaim`}
+    >
+      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
 
-      <AdminHeader
-        title="Verifikasi Klaim Mahasiswa"
-        subtitle={`${claims.length} permohonan klaim • Universitas Muhammadiyah Malang`}
-      />
-
-      {/* Filter Tabs */}
-      <View style={styles.filterBar}>
-        {['Semua', 'Menunggu Verifikasi', 'Terverifikasi', 'Klaim Ditolak'].map((tab) => {
-          const isActive = filterStatus === tab;
-          return (
-            <TouchableOpacity
-              key={tab}
-              style={[styles.filterChip, isActive && styles.filterChipActive]}
-              onPress={() => setFilterStatus(tab)}
-            >
-              <Text style={[styles.filterText, isActive && styles.filterTextActive]}>
-                {tab}
-              </Text>
+      {/* Filter & Search Section */}
+      <View
+        style={[
+          styles.filterSection,
+          {
+            backgroundColor: palette.surface,
+            borderBottomColor: palette.border,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.searchBar,
+            {
+              backgroundColor: palette.background,
+              borderColor: palette.border,
+            },
+          ]}
+        >
+          <Ionicons name="search-outline" size={18} color={palette.textSecondary} />
+          <TextInput
+            style={[styles.searchInput, { color: palette.text }]}
+            placeholder="Cari nama mahasiswa, NIM, barang, atau fakultas..."
+            placeholderTextColor={palette.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color={palette.textMuted} />
             </TouchableOpacity>
-          );
-        })}
+          )}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterBar}
+        >
+          {['Semua', 'Menunggu Verifikasi', 'Terverifikasi', 'Klaim Ditolak'].map((tab) => {
+            const isActive = filterStatus === tab;
+            return (
+              <TouchableOpacity
+                key={tab}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: isActive ? palette.primary : palette.background,
+                    borderColor: isActive ? palette.primary : palette.border,
+                  },
+                ]}
+                onPress={() => setFilterStatus(tab)}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    { color: isActive ? palette.onPrimary : palette.textSecondary },
+                  ]}
+                >
+                  {tab}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {/* Claims List */}
@@ -179,18 +313,37 @@ export default function AdminClaimsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            tintColor={palette.primary}
+            colors={[palette.primary]}
+          />
+        }
         renderItem={({ item }) => {
           const badge = getStatusBadge(item.status);
           return (
             <TouchableOpacity
-              style={styles.claimCard}
-              activeOpacity={0.8}
+              style={[
+                styles.claimCard,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+              activeOpacity={0.85}
               onPress={() => handleOpenDetail(item)}
             >
               <View style={styles.cardTopRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardCategory}>{item.itemCategory}</Text>
-                  <Text style={styles.cardItemTitle} numberOfLines={1}>
+                  <Text style={[styles.cardCategory, { color: palette.primary }]}>
+                    {item.itemCategory}
+                  </Text>
+                  <Text
+                    style={[styles.cardItemTitle, { color: palette.text }]}
+                    numberOfLines={1}
+                  >
                     {item.itemTitle}
                   </Text>
                 </View>
@@ -207,163 +360,360 @@ export default function AdminClaimsScreen() {
                 </View>
               </View>
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: palette.borderMuted }]} />
 
               <View style={styles.infoRow}>
-                <Ionicons name="person" size={14} color="#4F46E5" />
-                <Text style={styles.infoName}>
+                <Ionicons name="person-outline" size={14} color={palette.primary} />
+                <Text style={[styles.infoName, { color: palette.text }]}>
                   {item.studentName} • NIM {item.studentNim}
                 </Text>
               </View>
 
               <View style={styles.infoRow}>
-                <Ionicons name="school-outline" size={14} color="#64748B" />
-                <Text style={styles.infoSub}>{item.studentFaculty}</Text>
+                <Ionicons name="school-outline" size={14} color={palette.textSecondary} />
+                <Text style={[styles.infoSub, { color: palette.textSecondary }]}>
+                  {item.studentFaculty}
+                </Text>
               </View>
 
               <View style={styles.infoRow}>
-                <Ionicons name="call-outline" size={14} color="#64748B" />
-                <Text style={styles.infoSub}>WA: {item.studentPhone}</Text>
+                <Ionicons name="call-outline" size={14} color={palette.textSecondary} />
+                <Text style={[styles.infoSub, { color: palette.textSecondary }]}>
+                  WA: {item.studentPhone}
+                </Text>
               </View>
 
-              {/* SENSITIVE KTM BADGE INDICATOR */}
-              <View style={styles.ktmAttachedBadge}>
-                <Ionicons name="card" size={13} color="#B45309" />
-                <Text style={styles.ktmAttachedText}>Foto KTM/KTP Terlampir (Khusus Petugas)</Text>
+              <View
+                style={[
+                  styles.ktmAttachedBadge,
+                  {
+                    backgroundColor: palette.warningLight,
+                    borderColor: palette.warning,
+                  },
+                ]}
+              >
+                <Ionicons name="card-outline" size={13} color={palette.warning} />
+                <Text style={[styles.ktmAttachedText, { color: palette.warning }]}>
+                  {item.idCardImage
+                    ? 'Foto KTM/KTP Terlampir (Khusus Petugas)'
+                    : 'Tanpa Lampiran KTM'}
+                </Text>
               </View>
 
               <View style={styles.cardFooter}>
-                <Text style={styles.submittedAt}>{item.createdAt}</Text>
+                <Text style={[styles.submittedAt, { color: palette.textMuted }]}>
+                  {formatDisplayDateTime(item.createdAt)}
+                </Text>
                 <View style={styles.reviewBtn}>
-                  <Text style={styles.reviewBtnText}>Periksa Data & KTM</Text>
-                  <Ionicons name="chevron-forward" size={13} color="#4F46E5" />
+                  <Text style={[styles.reviewBtnText, { color: palette.primary }]}>
+                    Periksa Data & KTM
+                  </Text>
+                  <Ionicons name="chevron-forward" size={14} color={palette.primary} />
                 </View>
               </View>
             </TouchableOpacity>
           );
         }}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="file-tray-outline" size={48} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Tidak ada klaim</Text>
-            <Text style={styles.emptySub}>
-              Tidak ada permohonan klaim dengan filter status ini.
+          <View
+            style={[
+              styles.emptyContainer,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <Ionicons name="file-tray-outline" size={40} color={palette.textMuted} />
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>
+              Tidak ada permohonan klaim
+            </Text>
+            <Text style={[styles.emptySub, { color: palette.textSecondary }]}>
+              Tidak ada klaim yang cocok dengan pencarian atau filter status ini.
             </Text>
           </View>
         }
       />
 
-      <AdminBottomNav activeTab="claims" />
-
       {/* Modal Detail Verifikasi & Review KTM */}
       <Modal
         visible={selectedClaim !== null}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setSelectedClaim(null)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+        <View style={[styles.modalOverlay, { backgroundColor: palette.overlay }]}>
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          >
             {selectedClaim && (
               <>
                 <View style={styles.modalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.modalHeading}>Verifikasi Identitas Mahasiswa</Text>
-                    <Text style={styles.modalSubheading}>
-                      ID Klaim: {selectedClaim.id} • {selectedClaim.createdAt}
+                    <Text style={[styles.modalHeading, { color: palette.text }]}>
+                      Verifikasi Identitas Mahasiswa
                     </Text>
+                    <Text style={[styles.modalSubheading, { color: palette.textSecondary }]}>
+                      ID Klaim: {selectedClaim.id} • {formatDisplayDateTime(selectedClaim.createdAt)}
+                    </Text>
+                    {selectedClaim.verifiedAt ? (
+                      <Text style={[styles.modalSubheading, { color: palette.textMuted }]}>
+                        Diverifikasi: {formatDisplayDateTime(selectedClaim.verifiedAt)}
+                        {selectedClaim.verifiedBy ? ` oleh ${selectedClaim.verifiedBy}` : ''}
+                      </Text>
+                    ) : null}
                   </View>
                   <TouchableOpacity
                     onPress={() => setSelectedClaim(null)}
                     style={styles.closeBtn}
                   >
-                    <Ionicons name="close" size={24} color="#0F172A" />
+                    <Ionicons name="close" size={22} color={palette.text} />
                   </TouchableOpacity>
                 </View>
 
-                <ScrollView showsVerticalScrollIndicator={false}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
                   {/* Barang Target */}
-                  <View style={styles.targetItemBox}>
-                    <Text style={styles.targetLabel}>Barang yang Diklaim:</Text>
-                    <Text style={styles.targetTitle}>{selectedClaim.itemTitle}</Text>
-                    <Text style={styles.targetCategory}>
+                  <View
+                    style={[
+                      styles.targetItemBox,
+                      {
+                        backgroundColor: palette.primaryLight,
+                        borderColor: palette.primary,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.targetLabel, { color: palette.primary }]}>
+                      Barang yang Diklaim
+                    </Text>
+                    <Text style={[styles.targetTitle, { color: palette.text }]}>
+                      {selectedClaim.itemTitle}
+                    </Text>
+                    <Text style={[styles.targetCategory, { color: palette.textSecondary }]}>
                       Kategori: {selectedClaim.itemCategory}
                     </Text>
                   </View>
 
                   {/* Data Mahasiswa */}
-                  <View style={styles.sectionBox}>
-                    <Text style={styles.boxTitle}>Data Mahasiswa Pengaju</Text>
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.boxTitle, { color: palette.text }]}>
+                      Data Mahasiswa Pengaju
+                    </Text>
                     <View style={styles.dataGrid}>
-                      <Text style={styles.dataKey}>Nama Lengkap:</Text>
-                      <Text style={styles.dataVal}>{selectedClaim.studentName}</Text>
+                      <Text style={[styles.dataKey, { color: palette.textSecondary }]}>
+                        Nama Lengkap
+                      </Text>
+                      <Text style={[styles.dataVal, { color: palette.text }]}>
+                        {selectedClaim.studentName}
+                      </Text>
                     </View>
                     <View style={styles.dataGrid}>
-                      <Text style={styles.dataKey}>NIM Kampus:</Text>
-                      <Text style={styles.dataVal}>{selectedClaim.studentNim}</Text>
+                      <Text style={[styles.dataKey, { color: palette.textSecondary }]}>
+                        NIM Kampus
+                      </Text>
+                      <Text style={[styles.dataVal, { color: palette.text }]}>
+                        {selectedClaim.studentNim}
+                      </Text>
                     </View>
                     <View style={styles.dataGrid}>
-                      <Text style={styles.dataKey}>Fakultas / Prodi:</Text>
-                      <Text style={styles.dataVal}>{selectedClaim.studentFaculty}</Text>
+                      <Text style={[styles.dataKey, { color: palette.textSecondary }]}>
+                        Fakultas / Prodi
+                      </Text>
+                      <Text style={[styles.dataVal, { color: palette.text }]}>
+                        {selectedClaim.studentFaculty}
+                      </Text>
                     </View>
                     <View style={styles.dataGrid}>
-                      <Text style={styles.dataKey}>No WhatsApp:</Text>
-                      <Text style={styles.dataVal}>{selectedClaim.studentPhone}</Text>
+                      <Text style={[styles.dataKey, { color: palette.textSecondary }]}>
+                        No WhatsApp
+                      </Text>
+                      <Text style={[styles.dataVal, { color: palette.text }]}>
+                        {selectedClaim.studentPhone}
+                      </Text>
                     </View>
                   </View>
 
                   {/* Bukti Ciri Khusus */}
-                  <View style={styles.sectionBox}>
-                    <Text style={styles.boxTitle}>Rincian Ciri Khusus (Bukti Kepemilikan)</Text>
-                    <Text style={styles.proofText}>{selectedClaim.proofDetails}</Text>
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.boxTitle, { color: palette.text }]}>
+                      Rincian Ciri Khusus (Bukti Kepemilikan)
+                    </Text>
+                    <Text style={[styles.proofText, { color: palette.text }]}>
+                      {selectedClaim.proofDetails}
+                    </Text>
                   </View>
 
                   {/* FOTO SENSITIF KTM/KTP (ADMIN ONLY) */}
-                  <View style={[styles.sectionBox, styles.sensitiveSection]}>
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      {
+                        backgroundColor: palette.warningLight,
+                        borderColor: palette.warning,
+                      },
+                    ]}
+                  >
                     <View style={styles.sensitiveHeaderRow}>
-                      <Ionicons name="shield-checkmark" size={16} color="#B45309" />
-                      <Text style={styles.sensitiveHeading}>
-                        Foto KTM / KTP Terlampir (Data Rahasia)
+                      <Ionicons
+                        name="shield-checkmark-outline"
+                        size={16}
+                        color={palette.warning}
+                      />
+                      <Text style={[styles.sensitiveHeading, { color: palette.warning }]}>
+                        Foto KTM / KTP Terlampir (Khusus Petugas)
                       </Text>
                     </View>
-                    <Text style={styles.sensitiveHint}>
-                      Cocokkan Nama ({selectedClaim.studentName}) dan NIM ({selectedClaim.studentNim}) pada foto kartu identitas ini:
+                    <Text style={[styles.sensitiveHint, { color: palette.textSecondary }]}>
+                      Cocokkan Nama ({selectedClaim.studentName}) dan NIM (
+                      {selectedClaim.studentNim}) dengan foto kartu identitas:
                     </Text>
 
-                    {selectedClaim.idCardImage ? (
+                    {isLoadingIdCard ? (
+                      <View
+                        style={[
+                          styles.noKtmBox,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
+                        <ActivityIndicator size="small" color={palette.primary} />
+                        <Text
+                          style={[
+                            styles.noKtmText,
+                            { color: palette.textSecondary, marginTop: Spacing.one },
+                          ]}
+                        >
+                          Memuat tautan aman foto KTM...
+                        </Text>
+                      </View>
+                    ) : idCardError ? (
+                      <View
+                        style={[
+                          styles.noKtmBox,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.danger,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.noKtmText, { color: palette.danger }]}>
+                          {idCardError}
+                        </Text>
+                        <TouchableOpacity
+                          style={[
+                            styles.retryKtmBtn,
+                            {
+                              backgroundColor: palette.primaryLight,
+                              borderColor: palette.primary,
+                            },
+                          ]}
+                          onPress={() => resolveIdCardPreview(selectedClaim)}
+                        >
+                          <Text style={[styles.retryKtmText, { color: palette.primary }]}>
+                            Coba Muat Ulang
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : signedIdCardUri ? (
                       <TouchableOpacity
                         activeOpacity={0.9}
                         onPress={() => setShowFullIdCard(true)}
-                        style={styles.ktmImageWrapper}
+                        style={[
+                          styles.ktmImageWrapper,
+                          { backgroundColor: palette.cameraBackdrop },
+                        ]}
                       >
                         <SafeImage
-                          uri={selectedClaim.idCardImage}
+                          uri={signedIdCardUri}
                           style={styles.ktmImage}
                           resizeMode="cover"
                         />
-                        <View style={styles.zoomHintBadge}>
-                          <Ionicons name="scan-outline" size={14} color="#FFFFFF" />
-                          <Text style={styles.zoomHintText}>Ketuk untuk Perbesar</Text>
+                        <View
+                          style={[
+                            styles.zoomHintBadge,
+                            { backgroundColor: palette.cameraOverlay },
+                          ]}
+                        >
+                          <Ionicons
+                            name="scan-outline"
+                            size={14}
+                            color={palette.onPrimary}
+                          />
+                          <Text
+                            style={[styles.zoomHintText, { color: palette.onPrimary }]}
+                          >
+                            Ketuk untuk Perbesar
+                          </Text>
                         </View>
                       </TouchableOpacity>
                     ) : (
-                      <View style={styles.noKtmBox}>
-                        <Text style={styles.noKtmText}>Tidak ada foto KTM yang diunggah.</Text>
+                      <View
+                        style={[
+                          styles.noKtmBox,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.noKtmText, { color: palette.textSecondary }]}>
+                          Tidak ada foto KTM yang diunggah.
+                        </Text>
                       </View>
                     )}
                   </View>
 
-                  {/* ApiErrorMessage jika verifikasi gagal */}
                   <ApiErrorMessage
                     error={verifyError}
                     onDismiss={() => setVerifyError(null)}
                   />
 
-                  {/* Dokumentasi Penyerahan Barang (Kamera Petugas) */}
-                  <View style={styles.sectionBox}>
-                    <Text style={styles.boxTitle}>Dokumentasi Penyerahan Barang Fisik</Text>
-                    <Text style={{ fontSize: 11, color: '#64748B', marginBottom: 6 }}>
-                      Ambil foto dokumentasi saat barang temuan diserahkan kepada mahasiswa pemohon klaim.
+                  {/* Dokumentasi Penyerahan Barang */}
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.boxTitle, { color: palette.text }]}>
+                      Dokumentasi Penyerahan Barang Fisik
+                    </Text>
+                    <Text
+                      style={[
+                        styles.fieldHint,
+                        { color: palette.textSecondary },
+                      ]}
+                    >
+                      Ambil foto dokumentasi saat barang temuan diserahkan kepada pemohon.
                     </Text>
                     <AdminCameraPicker
                       imageUri={handoverPhoto}
@@ -376,12 +726,29 @@ export default function AdminClaimsScreen() {
                   </View>
 
                   {/* Admin Notes Input */}
-                  <View style={styles.sectionBox}>
-                    <Text style={styles.boxTitle}>Catatan Petugas (Opsional untuk Setuju, Wajib jika Ditolak)</Text>
+                  <View
+                    style={[
+                      styles.sectionBox,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.boxTitle, { color: palette.text }]}>
+                      Catatan Petugas (Opsional jika Setuju, Wajib jika Ditolak)
+                    </Text>
                     <TextInput
-                      style={styles.notesInput}
+                      style={[
+                        styles.notesInput,
+                        {
+                          backgroundColor: palette.surface,
+                          borderColor: palette.border,
+                          color: palette.text,
+                        },
+                      ]}
                       placeholder="Masukkan catatan verifikasi atau alasan penolakan..."
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={palette.textMuted}
                       multiline
                       numberOfLines={3}
                       value={adminNotes}
@@ -392,23 +759,44 @@ export default function AdminClaimsScreen() {
                   {/* Action Buttons */}
                   <View style={styles.modalActionButtons}>
                     <TouchableOpacity
-                      style={[styles.approveBtn, isProcessing && { opacity: 0.6 }]}
+                      style={[
+                        styles.approveBtn,
+                        { backgroundColor: palette.success },
+                        isProcessing && { opacity: 0.6 },
+                      ]}
                       onPress={() => handleVerify(true)}
                       disabled={isProcessing}
                     >
-                      <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                      <Text style={styles.approveBtnText}>
+                      <Ionicons
+                        name="checkmark-circle-outline"
+                        size={18}
+                        color={palette.onPrimary}
+                      />
+                      <Text style={[styles.approveBtnText, { color: palette.onPrimary }]}>
                         {isProcessing ? 'Memproses...' : 'Setujui & Verifikasi'}
                       </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={[styles.rejectBtn, isProcessing && { opacity: 0.6 }]}
+                      style={[
+                        styles.rejectBtn,
+                        {
+                          backgroundColor: palette.dangerLight,
+                          borderColor: palette.danger,
+                        },
+                        isProcessing && { opacity: 0.6 },
+                      ]}
                       onPress={() => handleVerify(false)}
                       disabled={isProcessing}
                     >
-                      <Ionicons name="close-circle" size={18} color="#DC2626" />
-                      <Text style={styles.rejectBtnText}>Tolak Klaim</Text>
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={18}
+                        color={palette.danger}
+                      />
+                      <Text style={[styles.rejectBtnText, { color: palette.danger }]}>
+                        Tolak Klaim
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 </ScrollView>
@@ -425,101 +813,99 @@ export default function AdminClaimsScreen() {
         animationType="fade"
         onRequestClose={() => setShowFullIdCard(false)}
       >
-        <View style={styles.fullImageOverlay}>
+        <View
+          style={[
+            styles.fullImageOverlay,
+            { backgroundColor: palette.cameraBackdrop },
+          ]}
+        >
           <TouchableOpacity
             style={styles.closeFullImageBtn}
             onPress={() => setShowFullIdCard(false)}
           >
-            <Ionicons name="close-circle" size={32} color="#FFFFFF" />
+            <Ionicons name="close" size={28} color={palette.onPrimary} />
           </TouchableOpacity>
 
-          {selectedClaim?.idCardImage && (
+          {signedIdCardUri ? (
             <Image
-              source={{ uri: selectedClaim.idCardImage }}
+              source={{ uri: signedIdCardUri }}
               style={styles.fullIdImage}
               resizeMode="contain"
             />
-          )}
-          <Text style={styles.fullImageCaption}>
+          ) : null}
+
+          <Text style={[styles.fullImageCaption, { color: palette.onPrimary }]}>
             KTM a.n {selectedClaim?.studentName} ({selectedClaim?.studentNim})
           </Text>
         </View>
       </Modal>
-    </View>
+    </AdminShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  filterSection: {
+    paddingVertical: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    borderBottomWidth: 1,
+    gap: Spacing.two,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    height: 44,
+    gap: Spacing.two,
+  },
+  searchInput: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    fontSize: Typography.size.body,
+    fontWeight: '500',
   },
   filterBar: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    gap: Spacing.one,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
-  },
-  filterChipActive: {
-    backgroundColor: '#4F46E5',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 7,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   filterText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  filterTextActive: {
-    color: '#FFFFFF',
+    fontSize: Typography.size.caption,
     fontWeight: '700',
   },
   listContent: {
-    padding: 16,
-    paddingBottom: 30,
+    padding: Spacing.three,
+    paddingBottom: Spacing.five,
   },
   claimCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 14,
+    borderRadius: AppRadius.medium,
+    padding: Spacing.three,
+    marginBottom: Spacing.three,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
   },
   cardTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: Spacing.two,
   },
   cardCategory: {
-    fontSize: 10,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#4F46E5',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    marginBottom: 2,
   },
   cardItemTitle: {
-    fontSize: 15,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#0F172A',
-    marginTop: 2,
   },
   statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 4,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
   },
   statusPillText: {
@@ -528,172 +914,151 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 10,
+    marginVertical: Spacing.two,
   },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Spacing.one,
     marginBottom: 4,
   },
   infoName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1E293B',
+    fontSize: Typography.size.body,
+    fontWeight: '600',
   },
   infoSub: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.body,
   },
   ktmAttachedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    gap: 6,
-    marginTop: 8,
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    marginTop: Spacing.one,
     alignSelf: 'flex-start',
   },
   ktmAttachedText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#92400E',
+    fontSize: Typography.size.caption,
+    fontWeight: '600',
   },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F8FAFC',
+    marginTop: Spacing.three,
   },
   submittedAt: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: Typography.size.caption,
   },
   reviewBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   reviewBtnText: {
-    fontSize: 12,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#4F46E5',
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    padding: Spacing.five,
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    marginTop: Spacing.four,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#334155',
-    marginTop: 12,
+    marginTop: Spacing.three,
   },
   emptySub: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 4,
+    fontSize: Typography.size.body,
+    marginTop: Spacing.one,
+    textAlign: 'center',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.7)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.three,
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '90%',
+    width: '100%',
+    maxWidth: 620,
+    maxHeight: '92%',
+    borderRadius: AppRadius.medium,
+    borderWidth: 1,
+    padding: Spacing.four,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 14,
+    marginBottom: Spacing.three,
   },
   modalHeading: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: Typography.size.title,
+    fontWeight: '700',
   },
   modalSubheading: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
     marginTop: 2,
   },
   closeBtn: {
-    padding: 4,
+    padding: Spacing.one,
   },
   targetItemBox: {
-    backgroundColor: '#EFF6FF',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
+    padding: Spacing.three,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    marginBottom: Spacing.three,
   },
   targetLabel: {
-    fontSize: 10,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#2563EB',
-    textTransform: 'uppercase',
+    marginBottom: 2,
   },
   targetTitle: {
-    fontSize: 14,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#1E40AF',
-    marginTop: 2,
   },
   targetCategory: {
-    fontSize: 11,
-    color: '#3B82F6',
-    marginTop: 1,
+    fontSize: Typography.size.caption,
+    marginTop: 2,
   },
   sectionBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
+    padding: Spacing.three,
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    marginBottom: Spacing.three,
   },
   boxTitle: {
-    fontSize: 12,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 8,
+    marginBottom: Spacing.two,
   },
   dataGrid: {
     flexDirection: 'row',
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    marginBottom: 6,
   },
   dataKey: {
-    width: 110,
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.body,
   },
   dataVal: {
-    flex: 1,
-    fontSize: 12,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#0F172A',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   proofText: {
-    fontSize: 13,
-    color: '#334155',
-    lineHeight: 18,
-  },
-  sensitiveSection: {
-    backgroundColor: '#FFFDF5',
-    borderColor: '#FDE68A',
+    fontSize: Typography.size.body,
+    lineHeight: Typography.lineHeight.body,
   },
   sensitiveHeaderRow: {
     flexDirection: 'row',
@@ -702,24 +1067,18 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   sensitiveHeading: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#92400E',
+    fontSize: Typography.size.body,
+    fontWeight: '700',
   },
   sensitiveHint: {
-    fontSize: 11,
-    color: '#B45309',
-    marginBottom: 10,
-    lineHeight: 16,
+    fontSize: Typography.size.caption,
+    marginBottom: Spacing.two,
+    lineHeight: Typography.lineHeight.caption,
   },
   ktmImageWrapper: {
-    borderRadius: 12,
+    borderRadius: AppRadius.small,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    position: 'relative',
-    height: 180,
-    backgroundColor: '#FEF3C7',
+    height: 190,
   },
   ktmImage: {
     width: '100%',
@@ -727,59 +1086,70 @@ const styles = StyleSheet.create({
   },
   zoomHintBadge: {
     position: 'absolute',
-    bottom: 8,
-    right: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    bottom: Spacing.two,
+    right: Spacing.two,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    gap: 4,
+    gap: 5,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 5,
+    borderRadius: AppRadius.small,
   },
   zoomHintText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
   },
   noKtmBox: {
-    padding: 16,
+    padding: Spacing.three,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
     alignItems: 'center',
   },
   noKtmText: {
-    color: '#94A3B8',
-    fontSize: 12,
+    fontSize: Typography.size.caption,
+    textAlign: 'center',
+  },
+  retryKtmBtn: {
+    marginTop: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+  },
+  retryKtmText: {
+    fontSize: Typography.size.caption,
+    fontWeight: '700',
+  },
+  fieldHint: {
+    fontSize: Typography.size.caption,
+    marginBottom: Spacing.two,
+    lineHeight: Typography.lineHeight.caption,
   },
   notesInput: {
-    backgroundColor: '#FFFFFF',
+    borderRadius: AppRadius.small,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    padding: 10,
-    fontSize: 12,
-    color: '#0F172A',
-    height: 70,
+    padding: Spacing.three,
+    fontSize: Typography.size.body,
+    height: 88,
     textAlignVertical: 'top',
   },
   modalActionButtons: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 8,
-    marginBottom: 20,
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+    marginBottom: Spacing.two,
   },
   approveBtn: {
-    flex: 2,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#16A34A',
-    paddingVertical: 12,
-    borderRadius: 12,
     gap: 6,
+    height: 46,
+    borderRadius: AppRadius.small,
   },
   approveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
   rejectBtn: {
@@ -787,39 +1157,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    paddingVertical: 12,
-    borderRadius: 12,
     gap: 6,
+    height: 46,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
   },
   rejectBtnText: {
-    color: '#DC2626',
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '700',
   },
   fullImageOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.92)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: Spacing.three,
   },
   closeFullImageBtn: {
     position: 'absolute',
-    top: 40,
+    top: 44,
     right: 20,
     zIndex: 10,
+    padding: Spacing.two,
   },
   fullIdImage: {
-    width: '100%',
-    height: '75%',
+    width: '92%',
+    height: '72%',
   },
   fullImageCaption: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: 16,
+    fontSize: Typography.size.body,
+    fontWeight: '600',
+    marginTop: Spacing.three,
+    textAlign: 'center',
   },
 });

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,8 @@ import {
   CampusLandmark,
   Coordinate,
   isPointInUMMCampus,
+  isValidCoordinate,
+  parseCoordinate,
   reverseGeocodeUMM,
   UMM_CAMPUS_ADDRESS,
   UMM_CAMPUS_CENTER,
@@ -26,6 +28,8 @@ import {
   UMM_CAMPUS_POLYGON,
   UMM_LANDMARKS,
 } from '@/constants/campusBoundary';
+import { AppRadius, getHeaderTopPadding, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { CampusLocation } from '@/types';
 
 interface InteractiveCampusMapModalProps {
@@ -33,6 +37,8 @@ interface InteractiveCampusMapModalProps {
   onClose: () => void;
   onConfirmLocation: (location: CampusLocation) => void;
   initialCoordinate?: Coordinate;
+  readOnly?: boolean;
+  markerKind?: 'lost' | 'found';
 }
 
 export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps> = ({
@@ -40,265 +46,370 @@ export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps>
   onClose,
   onConfirmLocation,
   initialCoordinate,
+  readOnly = false,
+  markerKind = 'found',
 }) => {
   const insets = useSafeAreaInsets();
+  const palette = useTheme();
   const webViewRef = useRef<any>(null);
+  const iframeRef = useRef<any>(null);
   const MapWebView: any = WebView;
 
+  const validatedInitial = useMemo(
+    () => (initialCoordinate ? parseCoordinate(initialCoordinate) : null),
+    [initialCoordinate]
+  );
+
+  const [sessionSeedCoord, setSessionSeedCoord] = useState<Coordinate>(
+    validatedInitial || UMM_CAMPUS_CENTER
+  );
   const [selectedPoint, setSelectedPoint] = useState<Coordinate>(
-    initialCoordinate || UMM_CAMPUS_CENTER
+    validatedInitial || UMM_CAMPUS_CENTER
+  );
+  const [hasExplicitPoint, setHasExplicitPoint] = useState<boolean>(
+    Boolean(validatedInitial)
   );
   const [address, setAddress] = useState<string>('');
   const [isValidCampus, setIsValidCampus] = useState<boolean>(true);
   const [isLoadingAddress, setIsLoadingAddress] = useState<boolean>(false);
   const [isGpsLoading, setIsGpsLoading] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (visible) {
-      const point = initialCoordinate || UMM_CAMPUS_CENTER;
-      updatePoint(point);
+  const syncMarkerOnMap = useCallback((lat: number, lng: number) => {
+    if (!isValidCoordinate({ latitude: lat, longitude: lng })) return;
+    if (Platform.OS === 'web') {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ type: 'SET_MARKER', latitude: lat, longitude: lng }),
+          '*'
+        );
+      } catch {
+        // ignore web iframe cross-frame timing
+      }
+    } else {
+      const jsCode = `if (window.setMarkerLocation) { window.setMarkerLocation(${lat}, ${lng}); } true;`;
+      webViewRef.current?.injectJavaScript(jsCode);
     }
-  }, [visible, initialCoordinate]);
+  }, []);
 
-  const updatePoint = async (point: Coordinate) => {
-    setSelectedPoint(point);
-    const valid = isPointInUMMCampus(point);
+  const updatePoint = useCallback(async (rawPoint: Coordinate, markAsExplicit = true) => {
+    const validCoord = parseCoordinate(rawPoint);
+    if (!validCoord) {
+      return;
+    }
+
+    setSelectedPoint(validCoord);
+    if (markAsExplicit) {
+      setHasExplicitPoint(true);
+    }
+    const valid = isPointInUMMCampus(validCoord);
     setIsValidCampus(valid);
 
     setIsLoadingAddress(true);
     try {
-      const addr = await reverseGeocodeUMM(point);
+      const addr = await reverseGeocodeUMM(validCoord);
       setAddress(addr);
     } catch {
-      setAddress(`${UMM_CAMPUS_NAME} (${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)})`);
+      setAddress(
+        `${UMM_CAMPUS_NAME} (${validCoord.latitude.toFixed(6)}, ${validCoord.longitude.toFixed(6)})`
+      );
     } finally {
       setIsLoadingAddress(false);
     }
-  };
-//
-  /**
-   * Gunakan GPS pengguna
-   */
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const seed = validatedInitial || UMM_CAMPUS_CENTER;
+    const hasInitial = Boolean(validatedInitial);
+    const timer = setTimeout(() => {
+      setSessionSeedCoord(seed);
+      setHasExplicitPoint(hasInitial);
+      void updatePoint(seed, hasInitial);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [visible, validatedInitial, updatePoint]);
+
+  // Dengarkan klik / drag marker dari iframe Leaflet pada platform Web
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || readOnly) return;
+    const onWindowMessage = (event: MessageEvent) => {
+      try {
+        const parsed =
+          typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (parsed && parsed.type === 'MAP_CLICK') {
+          const coord = parseCoordinate({
+            latitude: parsed.latitude,
+            longitude: parsed.longitude,
+          });
+          if (coord) {
+            void updatePoint(coord, true);
+          }
+        }
+      } catch {
+        // Abaikan message lain di halaman web
+      }
+    };
+    window.addEventListener('message', onWindowMessage);
+    return () => window.removeEventListener('message', onWindowMessage);
+  }, [visible, readOnly, updatePoint]);
+
   const handleUseCurrentLocation = async () => {
+    if (readOnly) return;
     try {
       setIsGpsLoading(true);
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         Alert.alert(
           'Izin Lokasi Diperlukan',
-          'Mohon izinkan akses lokasi (GPS) untuk mendeteksi posisi Anda saat ini di sekitar kampus.'
+          'Izinkan akses lokasi (GPS) untuk mendeteksi posisi Anda saat ini di sekitar kampus.'
         );
         return;
       }
 
-      const loc = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      let loc: Location.LocationObject;
+      try {
+        loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+      } catch {
+        loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+      }
 
-      const userCoord: Coordinate = {
+      const userCoord = parseCoordinate({
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,
-      };
+      });
 
-      await updatePoint(userCoord);
+      if (!userCoord) {
+        Alert.alert('Koordinat GPS Tidak Valid', 'Perangkat mengembalikan titik koordinat yang tidak valid.');
+        return;
+      }
 
-      // Beritahu WebView untuk mengarahkan peta ke koordinat baru
-      const jsCode = `if (window.setMarkerLocation) { window.setMarkerLocation(${userCoord.latitude}, ${userCoord.longitude}); }`;
-      webViewRef.current?.injectJavaScript(jsCode);
+      await updatePoint(userCoord, true);
+      syncMarkerOnMap(userCoord.latitude, userCoord.longitude);
 
       if (!isPointInUMMCampus(userCoord)) {
         Alert.alert(
-          'Perhatian',
-          'Posisi GPS Anda saat ini berada di luar area Kampus III UMM. Anda dapat menggeser peta atau memilih titik di dalam kampus.'
+          'Di Luar Area Kampus',
+          'Posisi GPS Anda saat ini berada di luar area Kampus III UMM. Silakan ketuk titik gedung di dalam peta atau pilih salah satu landmark kampus.'
         );
       }
     } catch (err: any) {
-      Alert.alert('Gagal Mendapatkan Lokasi', err?.message || 'Pastikan GPS perangkat Anda aktif.');
+      Alert.alert(
+        'Gagal Mendapatkan Lokasi',
+        err?.message || 'Pastikan layanan GPS perangkat Anda aktif.'
+      );
     } finally {
       setIsGpsLoading(false);
     }
   };
 
-  /**
-   * Pilih Landmark Populer Kampus
-   */
   const handleSelectLandmark = (landmark: CampusLandmark) => {
-    updatePoint(landmark.coordinate);
-    const jsCode = `if (window.setMarkerLocation) { window.setMarkerLocation(${landmark.coordinate.latitude}, ${landmark.coordinate.longitude}); }`;
-    webViewRef.current?.injectJavaScript(jsCode);
+    if (readOnly) return;
+    void updatePoint(landmark.coordinate, true);
+    syncMarkerOnMap(landmark.coordinate.latitude, landmark.coordinate.longitude);
   };
 
-  /**
-   * Konfirmasi pilihan lokasi
-   */
   const handleConfirm = () => {
+    if (readOnly) {
+      onClose();
+      return;
+    }
+
+    if (!hasExplicitPoint) {
+      Alert.alert(
+        'Titik Lokasi Belum Dipilih',
+        'Ketuk peta, geser marker, pilih gedung di bagian atas, atau gunakan GPS agar koordinat sesuai dengan lokasi kejadian sebenarnya.'
+      );
+      return;
+    }
+
+    if (!isValidCoordinate(selectedPoint)) {
+      Alert.alert(
+        'Koordinat Tidak Valid',
+        'Titik koordinat yang dipilih tidak valid. Silakan pilih ulang lokasi pada peta.'
+      );
+      return;
+    }
+
     if (!isValidCampus) {
       Alert.alert(
         'Lokasi di Luar Kampus',
-        'Titik yang dipilih berada di luar batas area Kampus III Universitas Muhammadiyah Malang. Sesuai kebijakan aplikasi TemuIn, pelaporan dibatasi hanya di dalam lingkungan kampus UMM.',
+        'Titik yang dipilih berada di luar batas area Kampus III Universitas Muhammadiyah Malang. Pilih lokasi di dalam area kampus UMM.',
         [{ text: 'Pilih Titik Ulang' }]
       );
       return;
     }
 
     onConfirmLocation({
-      latitude: selectedPoint.latitude,
-      longitude: selectedPoint.longitude,
+      latitude: Number(selectedPoint.latitude.toFixed(6)),
+      longitude: Number(selectedPoint.longitude.toFixed(6)),
       address: address || UMM_CAMPUS_ADDRESS,
       campus: UMM_CAMPUS_NAME,
     });
     onClose();
   };
 
-  /**
-   * Handle pesan dari WebView Leaflet (saat pengguna tap peta)
-   */
   const handleWebViewMessage = (event: any) => {
+    if (readOnly) return;
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data && data.type === 'MAP_CLICK') {
-        updatePoint({
+        const coord = parseCoordinate({
           latitude: data.latitude,
           longitude: data.longitude,
         });
+        if (coord) {
+          void updatePoint(coord, true);
+        }
       }
     } catch (e) {
       console.warn('Gagal membaca event peta:', e);
     }
   };
 
-  // Generate HTML Leaflet Interaktif
-  const polygonJson = JSON.stringify(
-    UMM_CAMPUS_POLYGON.map((p) => [p.latitude, p.longitude])
-  );
-  const landmarksJson = JSON.stringify(
-    UMM_LANDMARKS.map((lm) => ({
-      name: lm.name,
-      lat: lm.coordinate.latitude,
-      lng: lm.coordinate.longitude,
-    }))
-  );
+  // HTML Leaflet di-memoize berdasarkan pembukaan sesi agar WebView/iframe TIDAK reload
+  // setiap kali pengguna mengetuk peta atau menggeser marker.
+  const leafletHtml = useMemo(() => {
+    const polygonJson = JSON.stringify(
+      UMM_CAMPUS_POLYGON.map((p) => [p.latitude, p.longitude])
+    );
+    const landmarksJson = JSON.stringify(
+      UMM_LANDMARKS.map((lm) => ({
+        name: lm.name,
+        lat: lm.coordinate.latitude,
+        lng: lm.coordinate.longitude,
+      }))
+    );
+    const markerLabel =
+      markerKind === 'lost' ? 'Titik Barang Hilang' : 'Titik Barang Temuan';
+    const markerAccent = markerKind === 'lost' ? '#B4532A' : '#0266B3';
 
-  const leafletHtml = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-        <style>
-          html, body, #map {
-            width: 100%;
-            height: 100%;
-            margin: 0;
-            padding: 0;
-            background-color: #f1f5f9;
-          }
-          .custom-popup .leaflet-popup-content-wrapper {
-            background: #ffffff;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-            font-size: 12px;
-          }
-          .campus-boundary-legend {
-            position: absolute;
-            bottom: 24px;
-            left: 10px;
-            z-index: 1000;
-            background: rgba(255, 255, 255, 0.95);
-            padding: 6px 10px;
-            border-radius: 8px;
-            font-family: sans-serif;
-            font-size: 11px;
-            font-weight: 600;
-            color: #0266B3;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.12);
-            border: 1px solid #bfdbfe;
-          }
-        </style>
-      </head>
-      <body>
-        <div id="map"></div>
-        <div class="campus-boundary-legend">
-          🏛️ Area Kampus III UMM (Jl. Raya Tlogomas)
-        </div>
-        <script>
-          var defaultLat = ${selectedPoint.latitude};
-          var defaultLng = ${selectedPoint.longitude};
-          var polygonCoords = ${polygonJson};
-          var landmarks = ${landmarksJson};
-
-          var map = L.map('map', {
-            zoomControl: true,
-            attributionControl: false
-          }).setView([defaultLat, defaultLng], 17);
-
-          // Tile layer OpenStreetMap
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19
-          }).addTo(map);
-
-          // Gambarkan polygon batas kampus UMM
-          var campusPolygon = L.polygon(polygonCoords, {
-            color: '#0266B3',
-            fillColor: '#38bdf8',
-            fillOpacity: 0.22,
-            weight: 2.5,
-            dashArray: '4, 4'
-          }).addTo(map);
-
-          // Marker lokasi yang dipilih
-          var mainMarker = L.marker([defaultLat, defaultLng], {
-            draggable: true
-          }).addTo(map);
-
-          mainMarker.bindPopup("<b>Titik Terpilih</b><br>Geser marker atau ketuk peta.").openPopup();
-
-          function notifyApp(lat, lng) {
-            var msg = JSON.stringify({ type: 'MAP_CLICK', latitude: lat, longitude: lng });
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-              window.ReactNativeWebView.postMessage(msg);
-            } else if (window.parent) {
-              window.parent.postMessage(msg, '*');
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+          <style>
+            html, body, #map {
+              width: 100%;
+              height: 100%;
+              margin: 0;
+              padding: 0;
+              background-color: #f3efea;
             }
-          }
+            .campus-boundary-legend {
+              position: absolute;
+              bottom: 24px;
+              left: 10px;
+              z-index: 1000;
+              background: rgba(255, 255, 255, 0.96);
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-family: sans-serif;
+              font-size: 11px;
+              font-weight: 600;
+              color: #0266B3;
+              box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+              border: 1px solid #d6e4f2;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="map"></div>
+          <div class="campus-boundary-legend">
+            Area Kampus III UMM • Jl. Raya Tlogomas
+          </div>
+          <script>
+            var initLat = ${sessionSeedCoord.latitude};
+            var initLng = ${sessionSeedCoord.longitude};
+            var isReadOnly = ${readOnly ? 'true' : 'false'};
+            var polygonCoords = ${polygonJson};
+            var landmarks = ${landmarksJson};
 
-          // Event drag marker
-          mainMarker.on('dragend', function(e) {
-            var position = mainMarker.getLatLng();
-            notifyApp(position.lat, position.lng);
-          });
+            var map = L.map('map', {
+              zoomControl: true,
+              attributionControl: false
+            }).setView([initLat, initLng], 17);
 
-          // Event klik di sembarang titik peta
-          map.on('click', function(e) {
-            mainMarker.setLatLng(e.latlng);
-            mainMarker.openPopup();
-            notifyApp(e.latlng.lat, e.latlng.lng);
-          });
-
-          // Helper function yang dapat dipanggil dari luar (injected JS)
-          window.setMarkerLocation = function(lat, lng) {
-            mainMarker.setLatLng([lat, lng]);
-            map.setView([lat, lng], 17, { animate: true });
-            mainMarker.openPopup();
-          };
-
-          // Tampilkan landmark kecil sebagai referensi
-          landmarks.forEach(function(lm) {
-            var circle = L.circleMarker([lm.lat, lm.lng], {
-              radius: 5,
-              color: '#d97706',
-              fillColor: '#fbbf24',
-              fillOpacity: 0.9,
-              weight: 1.5
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19
             }).addTo(map);
-            circle.bindTooltip(lm.name, { direction: 'top', offset: [0, -5] });
-          });
-        </script>
-      </body>
-    </html>
-  `;
+
+            L.polygon(polygonCoords, {
+              color: '#0266B3',
+              fillColor: '#38bdf8',
+              fillOpacity: 0.16,
+              weight: 2,
+              dashArray: '4, 4'
+            }).addTo(map);
+
+            var mainMarker = L.marker([initLat, initLng], {
+              draggable: !isReadOnly
+            }).addTo(map);
+
+            mainMarker.bindPopup(
+              "<b style='color:${markerAccent}'>${markerLabel}</b><br>" +
+              (isReadOnly ? "Lokasi tersimpan pada laporan." : "Geser marker atau ketuk peta.")
+            ).openPopup();
+
+            function notifyApp(lat, lng) {
+              var msg = JSON.stringify({ type: 'MAP_CLICK', latitude: lat, longitude: lng });
+              if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+                window.ReactNativeWebView.postMessage(msg);
+              } else if (window.parent) {
+                window.parent.postMessage(msg, '*');
+              }
+            }
+
+            if (!isReadOnly) {
+              mainMarker.on('dragend', function() {
+                var pos = mainMarker.getLatLng();
+                notifyApp(pos.lat, pos.lng);
+              });
+
+              map.on('click', function(e) {
+                mainMarker.setLatLng(e.latlng);
+                mainMarker.openPopup();
+                notifyApp(e.latlng.lat, e.latlng.lng);
+              });
+            }
+
+            window.setMarkerLocation = function(lat, lng) {
+              mainMarker.setLatLng([lat, lng]);
+              map.setView([lat, lng], 17, { animate: true });
+              mainMarker.openPopup();
+            };
+
+            window.addEventListener('message', function(event) {
+              try {
+                var payload = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                if (payload && payload.type === 'SET_MARKER') {
+                  window.setMarkerLocation(payload.latitude, payload.longitude);
+                }
+              } catch (err) {}
+            });
+
+            landmarks.forEach(function(lm) {
+              var circle = L.circleMarker([lm.lat, lm.lng], {
+                radius: 5,
+                color: '#c27803',
+                fillColor: '#fbbf24',
+                fillOpacity: 0.9,
+                weight: 1.5
+              }).addTo(map);
+              circle.bindTooltip(lm.name, { direction: 'top', offset: [0, -5] });
+            });
+          </script>
+        </body>
+      </html>
+    `;
+  }, [sessionSeedCoord, readOnly, markerKind]);
 
   return (
     <Modal
@@ -307,51 +418,78 @@ export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps>
       transparent={false}
       onRequestClose={onClose}
     >
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View
+        style={[
+          styles.container,
+          { paddingTop: getHeaderTopPadding(insets.top), backgroundColor: palette.background },
+        ]}
+      >
         {/* Header Modal */}
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            { backgroundColor: palette.surface, borderBottomColor: palette.border },
+          ]}
+        >
           <TouchableOpacity
             style={styles.headerBackBtn}
             onPress={onClose}
             activeOpacity={0.7}
           >
-            <Ionicons name="arrow-back" size={22} color="#0F172A" />
+            <Ionicons name="arrow-back" size={22} color={palette.text} />
           </TouchableOpacity>
           <View style={styles.headerTitleWrap}>
-            <Text style={styles.headerTitle}>Pilih Titik Lokasi Kampus</Text>
-            <Text style={styles.headerSubtitle}>
-              Khusus Kampus III Universitas Muhammadiyah Malang
+            <Text style={[styles.headerTitle, { color: palette.text }]}>
+              {readOnly
+                ? markerKind === 'lost'
+                  ? 'Lokasi Barang Hilang'
+                  : 'Lokasi Barang Temuan'
+                : 'Pilih Titik Lokasi Kampus'}
+            </Text>
+            <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
+              Kampus III Universitas Muhammadiyah Malang
             </Text>
           </View>
         </View>
 
-        {/* Quick Landmark Chips */}
-        <View style={styles.chipScrollWrap}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipContainer}
+        {/* Quick Landmark Chips (saat mode pilih lokasi) */}
+        {!readOnly && (
+          <View
+            style={[
+              styles.chipScrollWrap,
+              { backgroundColor: palette.background, borderBottomColor: palette.border },
+            ]}
           >
-            {UMM_LANDMARKS.slice(0, 8).map((lm) => (
-              <TouchableOpacity
-                key={lm.id}
-                style={styles.landmarkChip}
-                onPress={() => handleSelectLandmark(lm)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="location-outline" size={13} color="#0266B3" />
-                <Text style={styles.landmarkChipText} numberOfLines={1}>
-                  {lm.name.replace('Gedung Kuliah Bersama (GKB)', 'GKB')}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipContainer}
+            >
+              {UMM_LANDMARKS.map((lm) => (
+                <TouchableOpacity
+                  key={lm.id}
+                  style={[
+                    styles.landmarkChip,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                  onPress={() => handleSelectLandmark(lm)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="location-outline" size={13} color={palette.primary} />
+                  <Text style={[styles.landmarkChipText, { color: palette.text }]} numberOfLines={1}>
+                    {lm.name.replace('Gedung Kuliah Bersama (GKB)', 'GKB')}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Map View Area */}
-        <View style={styles.mapArea}>
+        <View style={[styles.mapArea, { backgroundColor: palette.surfaceMuted }]}>
           {Platform.OS === 'web' ? (
             <iframe
+              ref={iframeRef}
               srcDoc={leafletHtml}
               style={{ width: '100%', height: '100%', border: 'none' }}
               title="UMM Campus Map"
@@ -367,78 +505,137 @@ export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps>
               domStorageEnabled={true}
               startInLoadingState={true}
               renderLoading={() => (
-                <View style={styles.mapLoading}>
-                  <ActivityIndicator size="large" color="#0266B3" />
-                  <Text style={styles.loadingText}>Memuat Peta Kampus III UMM...</Text>
+                <View style={[styles.mapLoading, { backgroundColor: palette.background }]}>
+                  <ActivityIndicator size="large" color={palette.primary} />
+                  <Text style={[styles.loadingText, { color: palette.textSecondary }]}>
+                    Memuat Peta Kampus III UMM...
+                  </Text>
                 </View>
               )}
             />
           )}
 
-          {/* Floating GPS Button */}
-          <TouchableOpacity
-            style={styles.gpsFab}
-            onPress={handleUseCurrentLocation}
-            disabled={isGpsLoading}
-            activeOpacity={0.8}
-          >
-            {isGpsLoading ? (
-              <ActivityIndicator size="small" color="#0266B3" />
-            ) : (
-              <>
-                <Ionicons name="locate" size={20} color="#0266B3" />
-                <Text style={styles.gpsFabText}>Gunakan Lokasi Saya</Text>
-              </>
-            )}
-          </TouchableOpacity>
+          {!readOnly && (
+            <TouchableOpacity
+              style={[
+                styles.gpsFab,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              onPress={handleUseCurrentLocation}
+              disabled={isGpsLoading}
+              activeOpacity={0.8}
+            >
+              {isGpsLoading ? (
+                <ActivityIndicator size="small" color={palette.primary} />
+              ) : (
+                <>
+                  <Ionicons name="locate" size={20} color={palette.primary} />
+                  <Text style={[styles.gpsFabText, { color: palette.primary }]}>
+                    Gunakan Lokasi Saya
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Bottom Details & Confirmation Panel */}
         <View
           style={[
             styles.bottomPanel,
-            { paddingBottom: Math.max(insets.bottom + 12, 20) },
+            {
+              paddingBottom: Math.max(insets.bottom + 12, 20),
+              backgroundColor: palette.surface,
+              borderTopColor: palette.border,
+            },
           ]}
         >
-          {/* Status Validasi Area */}
-          <View
-            style={[
-              styles.validationBadge,
-              isValidCampus ? styles.validBadge : styles.invalidBadge,
-            ]}
-          >
-            <Ionicons
-              name={isValidCampus ? 'checkmark-circle' : 'alert-circle'}
-              size={18}
-              color={isValidCampus ? '#15803D' : '#DC2626'}
-            />
-            <Text
+          {!readOnly && (
+            <View
               style={[
-                styles.validationText,
-                isValidCampus ? styles.validText : styles.invalidText,
+                styles.validationBadge,
+                {
+                  backgroundColor: !hasExplicitPoint
+                    ? palette.warningLight
+                    : isValidCampus
+                    ? palette.successLight
+                    : palette.dangerLight,
+                  borderColor: !hasExplicitPoint
+                    ? palette.warning
+                    : isValidCampus
+                    ? palette.success
+                    : palette.danger,
+                },
               ]}
             >
-              {isValidCampus
-                ? 'Area Valid: Berada di lingkungan Kampus III UMM'
-                : 'Di Luar Area Kampus UMM (Tidak dapat dikonfirmasi)'}
-            </Text>
-          </View>
+              <Ionicons
+                name={
+                  !hasExplicitPoint
+                    ? 'hand-left-outline'
+                    : isValidCampus
+                    ? 'checkmark-circle'
+                    : 'alert-circle'
+                }
+                size={18}
+                color={
+                  !hasExplicitPoint
+                    ? palette.warning
+                    : isValidCampus
+                    ? palette.success
+                    : palette.danger
+                }
+              />
+              <Text
+                style={[
+                  styles.validationText,
+                  {
+                    color: !hasExplicitPoint
+                      ? palette.warning
+                      : isValidCampus
+                      ? palette.success
+                      : palette.danger,
+                  },
+                ]}
+              >
+                {!hasExplicitPoint
+                  ? 'Ketuk peta, pilih gedung, atau gunakan GPS untuk menandai lokasi'
+                  : isValidCampus
+                  ? 'Area Valid: Berada di lingkungan Kampus III UMM'
+                  : 'Di Luar Area Kampus UMM (Tidak dapat dikonfirmasi)'}
+              </Text>
+            </View>
+          )}
 
           {/* Alamat & Koordinat */}
-          <View style={styles.addressBox}>
+          <View
+            style={[
+              styles.addressBox,
+              { backgroundColor: palette.background, borderColor: palette.border },
+            ]}
+          >
             <View style={styles.addressIconWrap}>
-              <Ionicons name="pin" size={18} color="#0266B3" />
+              <Ionicons
+                name="pin"
+                size={18}
+                color={markerKind === 'lost' ? palette.danger : palette.primary}
+              />
             </View>
             <View style={styles.addressInfoWrap}>
-              <Text style={styles.addressLabel}>Alamat Lokasi Terpilih:</Text>
+              <Text style={[styles.addressLabel, { color: palette.textSecondary }]}>
+                {readOnly ? 'Titik Lokasi Tersimpan:' : 'Alamat Lokasi Terpilih:'}
+              </Text>
               {isLoadingAddress ? (
-                <ActivityIndicator size="small" color="#0266B3" style={{ alignSelf: 'flex-start', marginVertical: 2 }} />
+                <ActivityIndicator
+                  size="small"
+                  color={palette.primary}
+                  style={{ alignSelf: 'flex-start', marginVertical: 2 }}
+                />
               ) : (
-                <Text style={styles.addressValue} numberOfLines={2}>
+                <Text style={[styles.addressValue, { color: palette.text }]} numberOfLines={2}>
                   {address || 'Menentukan alamat lokasi...'}
                 </Text>
               )}
-              <Text style={styles.coordValue}>
+              <Text style={[styles.coordValue, { color: palette.textMuted }]}>
                 Koordinat: {selectedPoint.latitude.toFixed(6)}, {selectedPoint.longitude.toFixed(6)}
               </Text>
             </View>
@@ -446,26 +643,50 @@ export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps>
 
           {/* Action Buttons */}
           <View style={styles.btnRow}>
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onClose}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.cancelBtnText}>Kembali</Text>
-            </TouchableOpacity>
+            {readOnly ? (
+              <TouchableOpacity
+                style={[styles.confirmBtn, { backgroundColor: palette.primary }]}
+                onPress={onClose}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.confirmBtnText, { color: palette.onPrimary }]}>
+                  Tutup Peta
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.cancelBtn,
+                    { borderColor: palette.border, backgroundColor: palette.background },
+                  ]}
+                  onPress={onClose}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.cancelBtnText, { color: palette.textSecondary }]}>
+                    Kembali
+                  </Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.confirmBtn,
-                !isValidCampus && styles.confirmBtnDisabled,
-              ]}
-              onPress={handleConfirm}
-              disabled={!isValidCampus}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
-              <Text style={styles.confirmBtnText}>Konfirmasi Lokasi</Text>
-            </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.confirmBtn,
+                    {
+                      backgroundColor:
+                        hasExplicitPoint && isValidCampus ? palette.primary : palette.textMuted,
+                    },
+                  ]}
+                  onPress={handleConfirm}
+                  disabled={!hasExplicitPoint || !isValidCampus}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="checkmark-done" size={18} color={palette.onPrimary} />
+                  <Text style={[styles.confirmBtnText, { color: palette.onPrimary }]}>
+                    Konfirmasi Lokasi
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </View>
@@ -476,151 +697,106 @@ export const InteractiveCampusMapModal: React.FC<InteractiveCampusMapModalProps>
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.three,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
   },
   headerBackBtn: {
     padding: 6,
-    marginRight: 8,
+    marginRight: Spacing.two,
   },
   headerTitleWrap: {
     flex: 1,
   },
   headerTitle: {
-    fontSize: 16,
+    fontSize: Typography.size.subtitle,
     fontWeight: '700',
-    color: '#0F172A',
   },
   headerSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: Typography.size.caption,
   },
   chipScrollWrap: {
-    backgroundColor: '#F8FAFC',
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    paddingVertical: 8,
+    paddingVertical: Spacing.two,
   },
   chipContainer: {
-    paddingHorizontal: 16,
-    gap: 8,
+    paddingHorizontal: Spacing.three,
+    gap: Spacing.two,
   },
   landmarkChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 16,
+    borderRadius: AppRadius.small,
     paddingHorizontal: 12,
     paddingVertical: 6,
     gap: 5,
   },
   landmarkChipText: {
-    fontSize: 12,
-    color: '#334155',
+    fontSize: Typography.size.caption,
     fontWeight: '600',
   },
   mapArea: {
     flex: 1,
     position: 'relative',
-    backgroundColor: '#E2E8F0',
   },
   webView: {
     flex: 1,
   },
   mapLoading: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: Spacing.two,
   },
   loadingText: {
-    fontSize: 13,
-    color: '#475569',
+    fontSize: Typography.size.body,
     fontWeight: '500',
   },
   gpsFab: {
     position: 'absolute',
     top: 14,
     right: 14,
-    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 24,
+    paddingVertical: Spacing.two,
+    borderRadius: AppRadius.medium,
     gap: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 4,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
   gpsFabText: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
-    color: '#0266B3',
   },
   bottomPanel: {
-    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.three,
     paddingTop: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 5,
   },
   validationBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 8,
+    paddingVertical: Spacing.two,
+    borderRadius: AppRadius.small,
+    borderWidth: 1,
+    gap: Spacing.two,
     marginBottom: 10,
   },
-  validBadge: {
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  invalidBadge: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
   validationText: {
-    fontSize: 12,
+    fontSize: Typography.size.caption,
     fontWeight: '700',
     flex: 1,
   },
-  validText: {
-    color: '#15803D',
-  },
-  invalidText: {
-    color: '#DC2626',
-  },
   addressBox: {
     flexDirection: 'row',
-    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     padding: 10,
     gap: 10,
     marginBottom: 14,
@@ -633,19 +809,16 @@ const styles = StyleSheet.create({
   },
   addressLabel: {
     fontSize: 11,
-    color: '#64748B',
     fontWeight: '600',
     marginBottom: 2,
   },
   addressValue: {
-    fontSize: 13,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#0F172A',
-    lineHeight: 18,
+    lineHeight: Typography.lineHeight.body,
   },
   coordValue: {
     fontSize: 11,
-    color: '#64748B',
     marginTop: 3,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
@@ -655,34 +828,27 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     flex: 1,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderWidth: 1,
+    borderRadius: AppRadius.small,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cancelBtnText: {
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '600',
-    color: '#475569',
   },
   confirmBtn: {
     flex: 2,
-    backgroundColor: '#0266B3',
-    borderRadius: 10,
+    borderRadius: AppRadius.small,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  confirmBtnDisabled: {
-    backgroundColor: '#94A3B8',
-  },
   confirmBtnText: {
-    fontSize: 14,
+    fontSize: Typography.size.body,
     fontWeight: '700',
-    color: '#FFFFFF',
   },
 });
